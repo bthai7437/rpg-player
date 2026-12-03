@@ -3,6 +3,7 @@ import { encodingLabel, TEXT_ENCODINGS } from '../runtime/easyrpg/game-info';
 import { getRgssGameReady } from '../runtime/rgss/prepare';
 import { getSaves, listGames, putGame } from '../shared/db';
 import { ENGINE_LABELS, isRgss, type GameRecord } from '../shared/types';
+import { backUpGames } from './backup-ui';
 import { coverUrl, upgradeCovers } from './covers';
 import { actionSheet, alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
@@ -46,10 +47,12 @@ export function libraryView(root: HTMLElement): () => void {
     type: 'file',
     accept: pickerAccept(GAME_ARCHIVES),
     class: 'hidden-input',
+    // Several at once, e.g. to bring back a folder of backups.
+    multiple: true,
     onChange: () => {
-      const f = fileInput.files?.[0];
+      const files = [...(fileInput.files ?? [])];
       fileInput.value = '';
-      if (f) void addGame(f, refresh);
+      void addGames(files, refresh);
     },
   });
 
@@ -84,8 +87,7 @@ export function libraryView(root: HTMLElement): () => void {
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     page.classList.remove('dropping');
-    const f = e.dataTransfer?.files?.[0];
-    if (f) void addGame(f, refresh);
+    void addGames([...(e.dataTransfer?.files ?? [])], refresh);
   };
   page.addEventListener('dragover', onDragOver);
   page.addEventListener('dragleave', onDragLeave);
@@ -178,11 +180,20 @@ function phaseText(p: ImportProgress): string {
   return 'Copying game files…';
 }
 
-export async function addGame(file: File, refresh: () => Promise<void> | void): Promise<void> {
-  if (busy) return;
+/** Adds games one after another. Stops at the first one cancelled. */
+async function addGames(files: File[], refresh: () => Promise<void> | void): Promise<void> {
+  for (const [i, f] of files.entries()) {
+    const ok = await addGame(f, refresh, files.length > 1 ? `${i + 1} of ${files.length}` : undefined);
+    if (!ok) return;
+  }
+}
+
+/** Adds one game. False when it was cancelled (or another is being added). */
+export async function addGame(file: File, refresh: () => Promise<void> | void, count?: string): Promise<boolean> {
+  if (busy) return false;
   busy = true;
   let cancel = () => {};
-  const dlg = progressDialog(`Adding ${file.name}`, () => cancel());
+  const dlg = progressDialog(count ? `Adding ${count}: ${file.name}` : `Adding ${file.name}`, () => cancel());
   const running = importGame(file, (p) => {
     const measured = p.phase === 'copying' || p.phase === 'unpacking';
     dlg.update(phaseText(p), measured && p.total > 0 ? p.done / p.total : null, measured ? `${formatBytes(p.done)} of ${formatBytes(p.total)}` : undefined);
@@ -193,18 +204,26 @@ export async function addGame(file: File, refresh: () => Promise<void> | void): 
     dlg.close();
     await refresh();
     const n = out.savesImported;
-    const extra = n ? ` ${n} save${n === 1 ? '' : 's'} from the PC version came with it.` : '';
-    toast(`Added ${out.game.title}.${extra}`);
+    const r = out.restoredSaves;
+    const extra =
+      r !== undefined
+        ? ` from a backup${r ? `, with ${r} saved item${r === 1 ? '' : 's'}` : ''}`
+        : n
+          ? `. ${n} save${n === 1 ? '' : 's'} from the PC version came with it`
+          : '';
+    toast(`Added ${out.game.title}${extra}.`);
     // XP, VX and VX Ace: the engine and RTP from the PC now, so the game can start offline.
     if (isRgss(out.game.engine)) void getRgssGameReady(out.game);
     if (out.result.warnings.length) {
       await alertDialog('Added, with notes', h('ul', { class: 'notes' }, ...out.result.warnings.map((w) => h('li', null, w))));
     }
+    return true;
   } catch (e) {
     dlg.close();
     const err = e as ImportFailure;
-    if (err.code === 'cancelled') return;
-    await alertDialog("Couldn't add this game", friendlyImportError(err));
+    if (err.code === 'cancelled') return false;
+    await alertDialog(count ? `Couldn't add ${file.name}` : "Couldn't add this game", friendlyImportError(err));
+    return true;
   } finally {
     busy = false;
   }
@@ -224,6 +243,7 @@ function friendlyImportError(e: ImportFailure): string {
 function options(g: GameRecord, refresh: () => Promise<void>) {
   actionSheet(g.title, [
     { label: 'Play', icon: 'play', onClick: () => play(g) },
+    { label: 'Back up game', icon: 'save', onClick: () => void backUpGames([g]) },
     { label: 'Back up saves', icon: 'save', onClick: () => void backup(g) },
     { label: 'Restore saves…', icon: 'upload', onClick: () => pickRestore(g) },
     { label: 'About this game', icon: 'info', onClick: () => void info(g) },
@@ -240,7 +260,7 @@ function options(g: GameRecord, refresh: () => Promise<void>) {
       onClick: async () => {
         const ok = await confirmDialog(
           `Delete ${g.title}?`,
-          'This removes the game and its saves from this device. Back up the saves first if you want to keep them.',
+          'This removes the game and its saves from this device. Back up the game first if you want to keep them.',
           'Delete',
           true,
         );

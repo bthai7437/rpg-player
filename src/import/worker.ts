@@ -18,7 +18,7 @@ import { pickTitle as pickRm2kTitle, saveFileName as rm2kSaveName } from '../run
 import { pickTitle as pickRgssTitle, rgssSaveFileName } from '../runtime/rgss/game-ini';
 import { detectRtp, isRm2kRtp, listRtps, RTP_LABELS, type RtpKind } from '../shared/rtp';
 import { makeFilterContext, pcSaveKind, shouldSkip, type PcSaveKind } from './filter';
-import type { ImportErrorCode, ImportMessage, ImportPhase, ImportRequest, ImportResult, PcSave, SystemInfo } from './protocol';
+import { GAME_BACKUP_DIR, type ImportErrorCode, type ImportMessage, type ImportPhase, type ImportRequest, type ImportResult, type PcSave, type SystemInfo } from './protocol';
 import { extractArchive, listArchive, SevenZipError, type ArchiveInput, type ExtractTarget, type SevenZipLoader } from './sevenzip';
 import { MAX_ENTRIES, sniffArchiveType, ZipError, ZipReader, type ZipEntry } from './zip';
 
@@ -47,6 +47,10 @@ const SAVE_MAX_BYTES = 32 * 1024 * 1024;
 /** Most PC saves taken from one archive, and their size together (they are held in memory). */
 const SAVES_MAX_COUNT = 500;
 const SAVES_MAX_TOTAL_BYTES = 128 * 1024 * 1024;
+/** The same for the saves and settings in a backup made by the app (also held in memory). */
+const BACKUP_MAX_COUNT = 2000;
+const BACKUP_MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+const BACKUP_PREFIX = GAME_BACKUP_DIR.toLowerCase() + '/';
 
 const LANES = 4;
 const CHUNK = 1024 * 1024;
@@ -134,6 +138,8 @@ interface Plan<T> {
   det: Detection;
   keep: Planned<T>[];
   saveFiles: Array<Planned<T> & { kind: PcSaveKind }>;
+  /** Files of GAME_BACKUP_DIR: saves and settings from a backup made by the app. */
+  backupFiles: Planned<T>[];
   warnings: string[];
   totalBytes: number;
   /** Set when the archive is an RTP rather than a game. */
@@ -181,7 +187,17 @@ function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: Plan
   // PC saves are held in memory on their way in, so there is a limit to how many come along.
   let saveBytes = 0;
   let savesSkipped = 0;
+  const backupFiles: Planned<T>[] = [];
+  let backupBytes = 0;
   for (const f of inRoot) {
+    if (f.rel.toLowerCase().startsWith(BACKUP_PREFIX)) {
+      if (backupFiles.length >= BACKUP_MAX_COUNT || backupBytes + f.size > BACKUP_MAX_TOTAL_BYTES) {
+        throw new ImportError('damaged', `The saves in this backup are too big to bring in.`);
+      }
+      backupBytes += f.size;
+      backupFiles.push(f);
+      continue;
+    }
     const kind = pcSaveKind(f.rel);
     if (kind) {
       if (f.size > SAVE_MAX_BYTES) warnings.push(`Skipped the PC save ${f.rel}: it is too big to be a save file.`);
@@ -211,7 +227,7 @@ function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: Plan
         : 'This archive is password-protected. Extract it on a computer with its password, then zip the game folder and add the zip.',
     );
   }
-  return { det, keep, saveFiles, warnings, totalBytes: keep.reduce((n, f) => n + f.size, 0) };
+  return { det, keep, saveFiles, backupFiles, warnings, totalBytes: keep.reduce((n, f) => n + f.size, 0) };
 }
 
 /** An RTP's files: those in its asset folders, whichever RTP it is. */
@@ -242,7 +258,7 @@ function planRtp<T>(files: PlanItem<T>[], what: 'zip' | 'archive'): Plan<T> {
     throw new ImportError('encrypted', `This ${what} is password-protected. Unzip it on a computer and zip it again without a password.`);
   }
   const engine: Engine = isRm2kRtp(found.kind) ? 'rm2k' : found.kind === 'Standard' ? 'xp' : found.kind === 'RPGVX' ? 'vx' : 'vxace';
-  return { det: { engine, root: found.root }, keep, saveFiles: [], warnings, totalBytes: keep.reduce((n, f) => n + f.size, 0), rtp: found.kind };
+  return { det: { engine, root: found.root }, keep, saveFiles: [], backupFiles: [], warnings, totalBytes: keep.reduce((n, f) => n + f.size, 0), rtp: found.kind };
 }
 
 // --- Storage ---
@@ -357,7 +373,13 @@ async function importZip(file: File, gameId: string, zip: ZipReader, plan: Plan<
       warnings.push(`Could not read the PC save ${s.rel}.`);
     }
   }
-  await finishImport(file, gameId, plan, meta, saves, zip.nameEncoding);
+  const backup = new Map<string, Uint8Array>();
+  for (const b of plan.backupFiles) {
+    const parts: Uint8Array[] = [];
+    for await (const c of zip.read(b.item)) parts.push(c);
+    backup.set(b.rel, concat(parts));
+  }
+  await finishImport(file, gameId, plan, meta, saves, zip.nameEncoding, backup);
 }
 
 // --- RAR, 7z and everything else, with 7-Zip ---
@@ -411,6 +433,7 @@ async function importArchive(file: File, gameId: string, mode: PlanMode): Promis
   const targets = new Map<string, ExtractTarget>();
   for (const f of keep) targets.set(lookupKey(f.path), { collect: META_FILES.has(f.rel.toLowerCase()) && f.size <= META_MAX_BYTES });
   for (const s of saveFiles) targets.set(lookupKey(s.path), { memoryOnly: true });
+  for (const b of plan.backupFiles) targets.set(lookupKey(b.path), { memoryOnly: true });
 
   const packHandle = await openPackFile(folder.dir);
   let removePack = true;
@@ -506,10 +529,16 @@ async function importArchive(file: File, gameId: string, mode: PlanMode): Promis
       if (data) saves.push({ kind: s.kind, rel: s.rel, data });
       else warnings.push(`Could not read the PC save ${s.rel}.`);
     }
+    const backup = new Map<string, Uint8Array>();
+    for (const b of plan.backupFiles) {
+      const data = out.files.get(lookupKey(b.path))?.data;
+      if (!data) throw new ImportError('damaged', 'The saves in this backup are damaged.');
+      backup.set(b.rel, data);
+    }
     packHandle.close();
     removePack = false;
     await folder.dir.removeEntry(PACK_NAME).catch(() => {});
-    await finishImport(file, gameId, plan, meta, saves, 'utf-8');
+    await finishImport(file, gameId, plan, meta, saves, 'utf-8', backup);
   } finally {
     if (removePack) {
       try {
@@ -551,6 +580,7 @@ async function finishImport<T>(
   meta: Map<string, Uint8Array>,
   saves: SaveData[],
   nameEncoding: string,
+  backup: Map<string, Uint8Array> = new Map(),
 ): Promise<void> {
   const { det, keep, warnings, totalBytes } = plan;
   post({ type: 'progress', phase: 'finishing', done: totalBytes, total: totalBytes });
@@ -590,6 +620,7 @@ async function finishImport<T>(
     warnings,
     nameEncoding,
     rtp: plan.rtp,
+    backup: backup.size ? Object.fromEntries([...backup].map(([rel, data]) => [rel.slice(BACKUP_PREFIX.length), data])) : undefined,
   };
   post({ type: 'done', result });
 }

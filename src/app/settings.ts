@@ -1,7 +1,9 @@
 /** Settings and information: storage space, protection from clearing, version, credits. */
 import { listGames } from '../shared/db';
 import { listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
+import { backUpGames } from './backup-ui';
 import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
+import { canPickFolder } from './game-backup';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
 import { controllerDialog } from './gamepad';
 import { navigate } from './router';
@@ -43,6 +45,30 @@ export function settingsView(root: HTMLElement): void {
           )
         : null,
       h('section', null, h('h2', null, 'Storage'), storage, protect),
+      h(
+        'section',
+        null,
+        h('h2', null, 'Backups'),
+        h(
+          'p',
+          { class: 'small' },
+          canPickFolder()
+            ? 'Copies each game, with its saves and settings, to a folder you pick as a .zip. To restore, add the .zip with Add game.'
+            : 'Copies each game, with its saves and settings, to a .zip you can keep in Files or iCloud Drive. To restore, add the .zip with Add game.',
+        ),
+        h(
+          'button',
+          {
+            class: 'btn secondary',
+            onClick: async () => {
+              const games = await listGames();
+              if (games.length === 0) return void toast('No games to back up yet.');
+              await backUpGames(games);
+            },
+          },
+          'Back up all games',
+        ),
+      ),
       h(
         'section',
         null,
@@ -219,7 +245,7 @@ export function settingsView(root: HTMLElement): void {
       'p',
       { class: 'small' },
       persisted
-        ? 'Your games are protected from being cleared. Still back up your saves.'
+        ? 'Your games are protected from being cleared. Still back them up now and then.'
         : 'The browser may delete games and saves to free up space. On iPhone, Safari also deletes them after a week without a visit, unless you play from the Home Screen.',
     );
     if (persisted) {
