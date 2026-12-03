@@ -26,6 +26,14 @@ export const DEFAULT_CONTROLS: readonly ControlSpec[] = [
 ];
 export const DEFAULT_IDS = ['pad', 'b', 'a', 'menu', 'dash'] as const;
 export type DefaultId = (typeof DEFAULT_IDS)[number];
+/**
+ * The id the round game menu button's spot is kept under (it is not one of the
+ * controls: it stays when they hide). With no spot saved, styles.css puts it in
+ * the top left corner.
+ */
+export const MENU_ID = 'appmenu';
+/** Half the menu button's size (styles.css .player-menu-btn). */
+export const MENU_HALF = 32;
 /** The most controls a layout keeps. */
 export const MAX_CONTROLS = 16;
 
@@ -168,6 +176,7 @@ const isDefaultId = (id: string): id is DefaultId => (DEFAULT_IDS as readonly st
 export function placeFor(layout: TouchLayout, o: Orientation, id: string, insets: Insets): Place | null {
   const own = layout[o]?.[id];
   if (own) return own;
+  if (id === MENU_ID) return layout[o === 'portrait' ? 'landscape' : 'portrait']?.[id] ?? null;
   if (isDefaultId(id)) return defaultLayout(o, insets)[id];
   return layout[o === 'portrait' ? 'landscape' : 'portrait']?.[id] ?? null;
 }
@@ -252,7 +261,7 @@ export function cleanLayout(raw: unknown): TouchLayout {
   if (typeof r.opacity === 'number' && Number.isFinite(r.opacity)) out.opacity = Math.min(1, Math.max(MIN_OPACITY, r.opacity));
   const controls = cleanControls(r.controls);
   if (controls && !sameControls(controls, DEFAULT_CONTROLS)) out.controls = controls;
-  const ids = (controls ?? DEFAULT_CONTROLS).map((c) => c.id);
+  const ids = [...(controls ?? DEFAULT_CONTROLS).map((c) => c.id), MENU_ID];
   for (const o of ['portrait', 'landscape'] as const) {
     const side = r[o];
     if (!side || typeof side !== 'object') continue;

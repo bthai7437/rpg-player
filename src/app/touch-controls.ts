@@ -19,6 +19,8 @@ import {
   DEFAULT_CONTROLS,
   GAME_BUTTONS,
   MAX_CONTROLS,
+  MENU_HALF,
+  MENU_ID,
   MAX_SCALE,
   MIN_OPACITY,
   MIN_SCALE,
@@ -49,12 +51,15 @@ type Dir = 'up' | 'down' | 'left' | 'right';
 
 export interface TouchControlsOptions {
   layout?: TouchLayout | null;
+  /** The game menu button: it can be moved in "Adjust touch controls" too (it stays when the controls hide). */
+  menuButton?: HTMLElement;
   /** Called with the new layout when the player taps Done after adjusting. */
   onSave?: (layout: TouchLayout) => void;
 }
 
 const copy = (l: TouchLayout): TouchLayout => JSON.parse(JSON.stringify(l)) as TouchLayout;
 const HINT = 'Drag a control to move it. Tap one to change its size or what it does.';
+const MENU_NAME = 'Game menu button';
 
 interface Controller {
   edit(): void;
@@ -205,7 +210,10 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
     insets = { top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0, bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0 };
   };
   const placeOf = (o: Orientation, id: string): Place => placeFor(state, o, id, insets) ?? { x: root.clientWidth / 2, y: root.clientHeight / 2, scale: 1 };
+  /** A control's element, or the menu button's. */
+  const elOf = (id: string): HTMLElement | undefined => (id === MENU_ID ? options.menuButton : els.get(id));
   const halfSize = (id: string, scale: number) => {
+    if (id === MENU_ID) return { w: MENU_HALF, h: MENU_HALF };
     const el = els.get(id);
     return { w: ((el?.offsetWidth ?? 0) * scale) / 2, h: ((el?.offsetHeight ?? 0) * scale) / 2 };
   };
@@ -231,6 +239,12 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
       el.style.left = `${c.x}px`;
       el.style.top = `${c.y}px`;
       el.style.transform = `translate(-50%, -50%) scale(${p.scale})`;
+    }
+    const menu = options.menuButton;
+    if (menu) {
+      placeMenuButton(menu, state, o);
+      const b = boxOf(menu);
+      centres.set(MENU_ID, { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
     }
   };
   /** Stores a control's spot where it is now drawn, with a new size if given. */
@@ -295,13 +309,18 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
     /** Shows which control is picked, and what can be changed about it. */
     const showSelection = () => {
       const spec = specOf(selected);
-      if (!spec) selected = null;
+      const menu = selected === MENU_ID && !!options.menuButton;
+      if (!spec && !menu) selected = null;
       for (const [id, f] of frames) f.classList.toggle('selected', id === selected);
-      hint.textContent = spec ? `${nameOf(spec.does)}: drag to move it, or change it below. Tap an empty spot to go back.` : HINT;
+      hint.textContent = spec
+        ? `${nameOf(spec.does)}: drag to move it, or change it below. Tap an empty spot to go back.`
+        : menu
+          ? `${MENU_NAME}: drag to move it. Tap an empty spot to go back.`
+          : HINT;
       doesInput.disabled = sizeInput.disabled = removeBtn.disabled = !spec;
       // A control picked: what it does, its size, Remove. Nothing picked: settings for them all.
       doesRow.hidden = sizeRow.hidden = removeBtn.hidden = !spec;
-      visRow.hidden = sidesNote.hidden = !!spec;
+      visRow.hidden = sidesNote.hidden = !!spec || menu;
       addBtn.disabled = controlsOf().length >= MAX_CONTROLS;
       fillDoes(spec);
       showSize();
@@ -309,7 +328,7 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
     const sync = () => {
       apply();
       for (const [id, f] of frames) {
-        const el = els.get(id);
+        const el = elOf(id);
         if (!el) continue;
         const b = boxOf(el);
         f.style.left = `${b.left - 6}px`;
@@ -357,9 +376,10 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
     const buildFrames = () => {
       for (const f of frames.values()) f.remove();
       frames = new Map();
-      for (const { id, does } of controlsOf()) {
-        const shape = shapeOf(does);
-        const f = h('div', { class: `tc-frame ${shape === 'pill' || shape === 'key' ? shape : 'round'}`, 'aria-label': nameOf(does) });
+      const all = controlsOf().map(({ id, does }) => ({ id, shape: shapeOf(does), name: nameOf(does) }));
+      if (options.menuButton) all.push({ id: MENU_ID, shape: 'round', name: MENU_NAME });
+      for (const { id, shape, name } of all) {
+        const f = h('div', { class: `tc-frame ${shape === 'pill' || shape === 'key' ? shape : 'round'}`, 'aria-label': name });
         let pid: number | null = null;
         let start = { x: 0, y: 0 };
         let from = { x: 0, y: 0 };
@@ -551,4 +571,34 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
     },
   });
   return root;
+}
+
+/**
+ * Puts the game menu button where the layout says for this orientation, by
+ * the same edges the spot is measured from, so it stays put as the screen
+ * changes size. With no spot saved, it goes back to its usual corner.
+ */
+export function placeMenuButton(btn: HTMLElement, layout: TouchLayout | null, o: Orientation): void {
+  const p = layout ? placeFor(layout, o, MENU_ID, { top: 0, right: 0, bottom: 0, left: 0 }) : null;
+  const s = btn.style;
+  if (!p) {
+    s.left = s.right = s.top = s.bottom = '';
+    return;
+  }
+  const at = (v: number) => `${Math.max(0, v - MENU_HALF)}px`;
+  if (p.fromRight) [s.left, s.right] = ['auto', at(p.x)];
+  else [s.left, s.right] = [at(p.x), 'auto'];
+  if (p.fromBottom) [s.top, s.bottom] = ['auto', at(p.y)];
+  else [s.top, s.bottom] = [at(p.y), 'auto'];
+}
+
+/** Keeps the game menu button in its spot as the screen turns. `layout` gives the layout in use. Returns how to stop. */
+export function followMenuButton(btn: HTMLElement, layout: () => TouchLayout | null): () => void {
+  const stage = btn.parentElement;
+  if (!stage) return () => {};
+  const place = () => placeMenuButton(btn, layout(), stage.clientWidth > stage.clientHeight ? 'landscape' : 'portrait');
+  const ro = new ResizeObserver(place);
+  ro.observe(stage);
+  place();
+  return () => ro.disconnect();
 }

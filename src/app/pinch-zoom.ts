@@ -11,10 +11,19 @@
  * while this is on, a first touch on the game is held back for a moment
  * (HOLD_MS) to see whether a second finger follows, then handed to the game
  * as it was. Two fingers that tap without moving are handed over too.
+ *
+ * Two fingers tapping the game can also open the app's game menu (twoFingerTap).
+ * Then first touches are held back the same way even with zoom off, and such a
+ * tap goes to the menu instead of the game. Touch controls are never counted:
+ * they sit outside the game (isGame says which touches are on it).
  */
 
 /** How long (ms) a first touch waits for a second finger before going to the game. */
 const HOLD_MS = 120;
+/** The same, when only a two-finger tap is watched for (zoom off): taps reach the game sooner. */
+const HOLD_TAP_MS = 90;
+/** The longest (ms) two fingers may rest for a two-finger tap. */
+const TAP_MS = 500;
 /** How far (px) a finger may drift before a held touch is a drag, or two fingers a pinch. */
 const SLOP = 12;
 export const MAX_ZOOM = 4;
@@ -73,6 +82,8 @@ export function clipInsets(z: Zoom, box: Size): { top: number; right: number; bo
 export interface PinchZoom {
   /** Pinching zooms only while this is on. Turning it off puts the picture back. */
   enabled: boolean;
+  /** Called on a two-finger tap on the game (which the game then doesn't see). Null: the game gets it. */
+  twoFingerTap: (() => void) | null;
   /** True while the picture is zoomed in. */
   readonly zoomed: boolean;
   /** Back to the usual size. */
@@ -97,6 +108,9 @@ const notAControl = (target: EventTarget | null): boolean => {
 export function createPinchZoom(target: HTMLElement): PinchZoom {
   let zoom = NO_ZOOM;
   let enabled = false;
+  let twoFingerTap: (() => void) | null = null;
+  /** Whether touches on the game are watched at all. */
+  const active = () => enabled || !!twoFingerTap;
   const size = (): Size => ({ width: target.offsetWidth, height: target.offsetHeight });
 
   const show = () => {
@@ -136,9 +150,11 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
     // touches. two: two fingers, held back. pinch: zooming. drop: ignoring the rest.
     let mode: 'idle' | 'wait' | 'pass' | 'two' | 'pinch' | 'drop' = 'idle';
     let held: Event[] = [];
+    /** A two-finger tap whose last finger is still down. */
+    let lateTap = false;
     let timer = 0;
     let first = { id: 0, x: 0, y: 0 };
-    let pinch: { a: number; b: number; start: Zoom; from: Fingers; left: number; top: number } | null = null;
+    let pinch: { a: number; b: number; start: Zoom; from: Fingers; left: number; top: number; at: number } | null = null;
 
     const onGame = (list: TouchList) => Array.from(list).filter((t) => isGame(t.target));
     const swallow = (e: Event) => {
@@ -163,14 +179,14 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
     const startPinch = (down: Touch[]) => {
       clearTimeout(timer);
       const r = target.getBoundingClientRect();
-      pinch = { a: down[0].identifier, b: down[1].identifier, start: zoom, from: { d: 0, mx: 0, my: 0 }, left: r.left - zoom.x, top: r.top - zoom.y };
+      pinch = { a: down[0].identifier, b: down[1].identifier, start: zoom, from: { d: 0, mx: 0, my: 0 }, left: r.left - zoom.x, top: r.top - zoom.y, at: performance.now() };
       pinch.from = fingers(down) ?? pinch.from;
       mode = 'two';
     };
 
     const onTouch = (ev: Event) => {
       // Touches handed over (and any a page makes up itself) go straight to the game.
-      if (!ev.isTrusted || (!enabled && mode === 'idle')) return;
+      if (!ev.isTrusted || (!active() && mode === 'idle')) return;
       const e = ev as TouchEvent;
       const changed = onGame(e.changedTouches);
       if (!changed.length) return;
@@ -193,7 +209,7 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
           timer = window.setTimeout(() => {
             mode = 'pass';
             handOver();
-          }, HOLD_MS);
+          }, enabled ? HOLD_MS : HOLD_TAP_MS);
           return;
         case 'wait': {
           if (e.type === 'touchstart') {
@@ -232,6 +248,13 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
             swallow(e);
             const now = fingers(down);
             if (now && pinch && (Math.abs(now.d - pinch.from.d) > SLOP || Math.hypot(now.mx - pinch.from.mx, now.my - pinch.from.my) > SLOP)) {
+              if (!enabled) {
+                // Not a tap, and zoom is off: the game gets the fingers, as before.
+                pinch = null;
+                mode = 'pass';
+                handOver();
+                return;
+              }
               mode = 'pinch';
               held = [];
               zoom = pinchZoom(pinch.start, pinch.from, now, size());
@@ -239,7 +262,17 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
             }
             return;
           }
-          // Two fingers that tapped without moving: the game gets them (MV and MZ use it for Cancel).
+          // Two fingers that tapped without moving: the game menu, if it wants them;
+          // else the game gets them (MV and MZ use it for Cancel).
+          if (twoFingerTap && pinch && performance.now() - pinch.at <= TAP_MS) {
+            pinch = null;
+            clearTimeout(timer);
+            held = [];
+            mode = down.length ? 'drop' : 'idle';
+            if (!down.length) twoFingerTap();
+            else lateTap = true;
+            return;
+          }
           pinch = null;
           mode = down.length ? 'pass' : 'idle';
           handOver();
@@ -263,7 +296,14 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
         }
         case 'drop':
           swallow(e);
-          if (lifted && !down.length) mode = 'idle';
+          if (lifted && !down.length) {
+            mode = 'idle';
+            // The second finger of a two-finger tap came up: now open the menu.
+            if (lateTap) {
+              lateTap = false;
+              twoFingerTap?.();
+            }
+          }
           return;
       }
     };
@@ -273,7 +313,7 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
     // of them during a pinch.
     const onPointer = (ev: Event) => {
       const e = ev as PointerEvent;
-      if (e.pointerType !== 'touch' || mode === 'pass' || (!enabled && mode === 'idle') || !isGame(e.target)) return;
+      if (e.pointerType !== 'touch' || mode === 'pass' || (!active() && mode === 'idle') || !isGame(e.target)) return;
       if (!e.isPrimary || mode === 'two' || mode === 'pinch' || mode === 'drop') e.stopImmediatePropagation();
     };
 
@@ -297,6 +337,12 @@ export function createPinchZoom(target: HTMLElement): PinchZoom {
     set enabled(on: boolean) {
       enabled = on;
       if (!on) reset();
+    },
+    get twoFingerTap() {
+      return twoFingerTap;
+    },
+    set twoFingerTap(fn: (() => void) | null) {
+      twoFingerTap = fn;
     },
     get zoomed() {
       return zoom.scale > 1;

@@ -4,6 +4,7 @@ import {
   DEFAULT_CONTROLS,
   DEFAULT_IDS,
   MAX_CONTROLS,
+  MENU_ID,
   centreOf,
   clampCentre,
   cleanLayout,
@@ -226,5 +227,18 @@ describe('cleanLayout with added, removed and changed controls', () => {
 
   it('starts over from the usual controls when a saved list has nothing usable in it', () => {
     expect(cleanLayout({ v: 1, opacity: 1, controls: [{ id: 'x', does: 'nothing' }] })).toEqual({ v: 1, opacity: 1 });
+  });
+});
+
+describe('game menu button spot', () => {
+  const none: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  it('has no spot until moved, so it stays in its usual corner', () => {
+    expect(placeFor(cleanLayout({ v: 1, opacity: 1 }), 'portrait', MENU_ID, none)).toBeNull();
+  });
+  it('keeps a moved spot when the layout is saved, and uses it in the other orientation until moved there', () => {
+    const l = cleanLayout({ v: 1, opacity: 1, portrait: { [MENU_ID]: { x: 40, y: 200, fromRight: true, scale: 1 } } });
+    expect(l.portrait?.[MENU_ID]).toEqual({ x: 40, y: 200, fromRight: true, scale: 1 });
+    expect(placeFor(l, 'landscape', MENU_ID, none)).toEqual({ x: 40, y: 200, fromRight: true, scale: 1 });
+    expect(l.controls).toBeUndefined();
   });
 });

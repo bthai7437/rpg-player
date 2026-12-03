@@ -192,16 +192,25 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
   position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
   align-items: center; justify-content: center; color: var(--muted);
 }
+/* The circle shows 46px wide, but the button reaches to the screen's corner and 64px out,
+   so a thumb that lands a little off still opens the menu. */
 .player-menu-btn {
   position: absolute; z-index: 10;
-  top: calc(var(--safe-top) + 6px); left: calc(var(--safe-left) + 6px);
-  width: 38px; height: 38px; border-radius: 50%; border: 0;
+  top: var(--safe-top); left: var(--safe-left);
+  width: 64px; height: 64px; padding: 0; border: 0; background: transparent;
   display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.85);
-  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
-  opacity: 0.55; transition: opacity 0.2s;
+  color: rgba(255, 255, 255, 0.9);
+  opacity: 0.7; transition: opacity 0.2s;
+  touch-action: manipulation;
   -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 }
+.player-menu-btn::before {
+  content: ''; position: absolute; left: 9px; top: 9px; width: 46px; height: 46px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16); border: 1.5px solid rgba(255, 255, 255, 0.22);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.player-menu-btn svg { position: relative; }
+.player-menu-btn:active { opacity: 1; }
 .player-menu-btn:hover, .player-menu-btn:focus-visible { opacity: 1; outline: none; }
 
 /* ---------- touch controls ---------- */
