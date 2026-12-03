@@ -101,6 +101,11 @@ button on screen to open the game menu, where you can:
   zoom out.
 - Restart the game, or go back to the library (and, on a computer, go full screen).
 
+**Game controllers:** Xbox, PlayStation and other Bluetooth controllers work in
+every game. Pair one in your device's Bluetooth settings, start a game, and press
+any button. The touch controls hide while it's connected. To change what its
+buttons do, use **Controller buttons** in Settings or the game menu.
+
 On a computer, the game's normal keyboard controls work.
 
 ## Keep your saves safe
