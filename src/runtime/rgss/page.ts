@@ -276,13 +276,15 @@ function onLog(message: string, level?: string) {
   // What the game shows in a message box on the PC ("print" in its scripts), and its script errors.
   const box = /^\[mkxp-z (msgbox|exception)\]\s*([\s\S]*)$/.exec(message);
   if (box) {
-    const text = box[2].trim();
+    // The engine cuts the last letter off its "File ... not found" boxes.
+    const text = box[2].trim().replace(/ not foun$/, ' not found');
     if (box[1] === 'exception') {
       gameError = text || gameError;
       addProblem(`Script error: ${text}`);
     } else if (text) {
       if (text !== lastBox) toast(text.length > 300 ? `${text.slice(0, 300)}…` : text, { timeout: 8000 });
       lastBox = text;
+      lastBoxAt = Date.now();
     }
   } else if (level === 'error' && message.includes('mkxp-z') && !LOG_NOISE.test(message) && !message.includes('�')) {
     addProblem(message);
@@ -291,6 +293,9 @@ function onLog(message: string, level?: string) {
   // RetroArch's own menu); a script error is shown first.
   if (rubyStarted && !gameEnded && /Game threw an exception; terminating|Game exited; terminating|No content, starting dummy core/.test(message)) {
     gameEnded = true;
+    // A game that can't find a file (often one from an RTP that isn't here) says so in a
+    // message box and closes: show that message instead of leaving without a word.
+    if (!gameError && lastBox && Date.now() - lastBoxAt < 10_000 && BOX_ERROR.test(lastBox)) gameError = lastBox;
     if (gameError || message.includes('threw an exception')) void showGameError();
     else {
       overlay.classList.remove('tap');
@@ -307,6 +312,11 @@ const LOG_NOISE = /fluid_stat is a stub|BGRA8888|32-bit path|HW context|SET_HW_R
 let gameError = '';
 let gameEnded = false;
 let lastBox = '';
+let lastBoxAt = 0;
+/** A message box that reports a problem, rather than one the game shows on purpose. */
+const BOX_ERROR = /not found|no such file|error/i;
+/** Why some RTP files are missing (from gatherGameFiles), if any are. */
+let rtpWarnings: string[] = [];
 
 function addProblem(text: string) {
   if (problems.includes(text)) return;
@@ -322,9 +332,18 @@ async function showGameError() {
   }
   if (leaving) return;
   overlay.classList.remove('tap');
+  const missingFile = /not found|no such file/i.test(gameError);
   overlay.replaceChildren(
     h('p', { class: 'rgss-title' }, 'The game stopped'),
-    h('p', null, 'It ran into an error in its scripts, as it would on a PC.'),
+    h(
+      'p',
+      null,
+      missingFile && rtpWarnings.length
+        ? "It couldn't find a file it needs, which is probably part of RPG Maker's RTP (Run Time Package). RPG Player can't include RTPs, because they're copyrighted."
+        : missingFile
+          ? "It couldn't find a file it needs, as it would on a PC."
+          : 'It ran into an error in its scripts, as it would on a PC.',
+    ),
     ...(gameError ? [h('p', { class: 'small mono rgss-error' }, gameError)] : []),
     h(
       'div',
@@ -395,6 +414,7 @@ async function boot(): Promise<void> {
   void navigator.storage?.persist?.().catch(() => false);
 
   const { core, archive, ini, rtps, warnings } = await gatherGameFiles(game, manifest, task);
+  rtpWarnings = warnings;
   mark('filesReady');
 
   // Archives that fit go into the engine's memory: it lists every file in them at start,

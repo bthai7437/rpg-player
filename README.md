@@ -17,7 +17,7 @@ or `.7z` of the game's folder.
 | --- | --- | --- |
 | MV, MZ | the game's own engine, in the browser | "PC mode" stands in for the desktop features (NW.js) that most PC releases use. |
 | 2000, 2003 | [EasyRPG Player](https://easyrpg.org/) 0.8.1.1 | Games that rely on the RTP may show missing graphics or sounds. |
-| XP, VX, VX Ace | [mkxp-z](https://github.com/mkxp-z/mkxp-z) (libretro web build) | Experimental. Needs cross-origin isolation (see `public/_headers`). |
+| XP, VX, VX Ace | [mkxp-z](https://github.com/mkxp-z/mkxp-z) (libretro web build) | Experimental. Games that need the RTP stop with a message on the public site. Needs cross-origin isolation (see `public/_headers`). |
 
 **RTPs are not included.** RPG Maker's Run Time Packages belong to Kadokawa and
 Enterbrain, so they are never part of this repository or the website. On your own
