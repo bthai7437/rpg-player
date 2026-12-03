@@ -141,7 +141,7 @@ export function libraryView(root: HTMLElement): () => void {
   }
 
   void refresh();
-  if (new URLSearchParams(location.search).has('dev')) exposeDevTools(refresh);
+  if (LOCAL_TEST_HOSTS.has(location.hostname) && new URLSearchParams(location.search).has('dev')) exposeDevTools(refresh);
 
   return () => {
     disposed = true;
@@ -350,7 +350,14 @@ async function info(g: GameRecord) {
   await alertDialog(g.title, body);
 }
 
-/** Test hooks, only with ?dev in the address. */
+/**
+ * Where the test hooks below may be turned on (with ?dev in the address): a
+ * copy of the app running on this computer, as test scripts use it. Never on
+ * the public site or the home server.
+ */
+const LOCAL_TEST_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Test hooks for scripts that drive a local copy of the app (see LOCAL_TEST_HOSTS). */
 function exposeDevTools(refresh: () => Promise<void>) {
   (window as unknown as Record<string, unknown>).__rpgpDev = {
     async importUrl(url: string) {
