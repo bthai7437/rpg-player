@@ -21,6 +21,7 @@
 import { applySaveChanges, getMeta, openDB, putMeta, setDbOpener, type SaveChange } from '../shared/db';
 import { fromJsonSafe } from '../shared/encode';
 import type { SaveArea } from '../shared/types';
+import { KEYBOARD_KEYS } from './keys';
 import { installNwjs } from './nwjs';
 import { blockNativeZoom } from './zoom-guard';
 import { createSyncReader } from './sync-read';
@@ -44,6 +45,10 @@ type Button = 'up' | 'down' | 'left' | 'right' | 'ok' | 'cancel' | 'menu' | 'das
 
 export interface ShimApi {
   press(button: Button, down: boolean): void;
+  /** Presses a keyboard key (a KeyboardEvent.code from KEYBOARD_KEYS in keys.ts), for buttons the player added. */
+  key(code: string, down: boolean): void;
+  /** The keys this game can take from key(), when that is fewer than all of KEYBOARD_KEYS. */
+  keys?: readonly string[];
   started(): boolean;
 }
 
@@ -224,7 +229,7 @@ declare global {
   blockNativeZoom(document);
   const style = document.createElement('style');
   style.textContent =
-    'html{height:100%}body{min-height:100%}' +
+    'html{height:100%}body{min-height:100%;margin:0}' +
     'html,body{touch-action:none;overscroll-behavior:none;-webkit-touch-callout:none;' +
     '-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}' +
     '#rpgp-start{position:fixed!important;inset:0!important;z-index:2147483647!important;display:flex!important;' +
@@ -489,15 +494,21 @@ declare global {
     pageup: ['q', 'KeyQ', 81],
     pagedown: ['w', 'KeyW', 87],
   };
+  const fireKey = (key: string, code: string, keyCode: number, down: boolean) => {
+    if (!isStarted) start();
+    const ev = new KeyboardEvent(down ? 'keydown' : 'keyup', { key, code, bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'keyCode', { get: () => keyCode });
+    Object.defineProperty(ev, 'which', { get: () => keyCode });
+    document.dispatchEvent(ev);
+  };
   window.__RPGP_API__ = {
     press(button, down) {
       const k = KEYS[button];
-      if (!k) return;
-      if (!isStarted) start();
-      const ev = new KeyboardEvent(down ? 'keydown' : 'keyup', { key: k[0], code: k[1], bubbles: true, cancelable: true });
-      Object.defineProperty(ev, 'keyCode', { get: () => k[2] });
-      Object.defineProperty(ev, 'which', { get: () => k[2] });
-      document.dispatchEvent(ev);
+      if (k) fireKey(k[0], k[1], k[2], down);
+    },
+    key(code, down) {
+      const k = KEYBOARD_KEYS.get(code);
+      if (k) fireKey(k[0], code, k[1], down);
     },
     started: () => isStarted,
   };

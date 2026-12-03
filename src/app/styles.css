@@ -197,6 +197,7 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
   background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.85);
   -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
   opacity: 0.55; transition: opacity 0.2s;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 }
 .player-menu-btn:hover, .player-menu-btn:focus-visible { opacity: 1; outline: none; }
 
@@ -209,7 +210,12 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
   padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.tc-control { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: auto; }
+/* No text selection, magnifier or callout when a finger rests on a control. iPhones also
+   need each touch's start cancelled, which touch-controls.ts does. */
+.tc-control {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: auto;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
 
 .tc-pad {
   width: 148px; height: 148px; border-radius: 50%;
@@ -229,8 +235,14 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
   background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.85);
   font-weight: 750; touch-action: none; -webkit-user-select: none; user-select: none;
 }
-.tc-btn.a, .tc-btn.b { width: 68px; height: 68px; font-size: 22px; }
-.tc-btn.small { width: auto; height: 34px; border-radius: 17px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+/* Shapes (shapeOf in touch-layout.ts): OK and Cancel, other short labels, words, keyboard keys. */
+.tc-btn.big { width: 68px; height: 68px; font-size: 22px; }
+.tc-btn.round { width: 52px; height: 52px; font-size: 19px; }
+.tc-btn.pill { width: auto; height: 34px; border-radius: 17px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
+.tc-btn.key {
+  width: auto; min-width: 46px; height: 46px; border-radius: 10px; border-bottom-width: 4px;
+  padding: 0 12px; font-size: 16px; white-space: nowrap;
+}
 .tc-btn.on { background: rgba(255, 255, 255, 0.35); }
 
 /* Adjusting the controls: a frame over each one to drag, and a small panel. */
@@ -241,8 +253,10 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 .tc-frame {
   position: absolute; z-index: 2; border: 2px dashed rgba(255, 255, 255, 0.8); border-radius: 50%;
   touch-action: none; cursor: grab;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
 }
 .tc-frame.pill { border-radius: 24px; }
+.tc-frame.key { border-radius: 16px; }
 .tc-frame.selected { border: 2.5px solid var(--accent); box-shadow: 0 0 0 4px rgba(232, 178, 74, 0.3); }
 .tc-frame.dragging { cursor: grabbing; background: rgba(232, 178, 74, 0.15); }
 .tc-panel {
@@ -261,8 +275,18 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 .tc-row input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 .tc-row output { text-align: right; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .tc-row.off { opacity: 0.4; }
+/* 16px text, or iOS zooms in on the list when it opens. */
+.tc-row select {
+  grid-column: span 2; width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px;
+  font: inherit; font-size: 16px; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%239aa3b2' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 11px center / 12px 8px;
+  -webkit-appearance: none; appearance: none;
+}
+.tc-row select:disabled { opacity: 1; }
 .tc-panel-buttons { display: flex; gap: 8px; margin-top: 2px; }
 .tc-panel-buttons .btn { flex: 1; min-height: 40px; padding: 0 10px; font-size: 15px; }
+.tc-panel-buttons .btn:disabled { opacity: 0.4; cursor: default; }
+.tc-panel-buttons .btn.remove { color: var(--danger); }
 
 /* Settings: RTPs */
 .rtp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--panel-2); }

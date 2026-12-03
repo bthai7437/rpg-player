@@ -17,6 +17,7 @@
 import { applySaveChanges, openDB, type SaveChange } from '../../shared/db';
 import type { ShimApi } from '../mvmz';
 import type { EasyRpgPageConfig } from './route';
+import { KEYBOARD_KEYS } from '../keys';
 import { blockNativeZoom } from '../zoom-guard';
 import { createSaveFs, saveFilesFromBoot, SAVE_KEY_PREFIX, type EmFs, type SaveDiff } from './save-fs';
 
@@ -332,16 +333,22 @@ type EasyRpgFactory = (moduleArg: Record<string, unknown>) => Promise<EmModule>;
     pageup: ['PageUp', 'PageUp', 33],
     pagedown: ['PageDown', 'PageDown', 34],
   };
+  const fireKey = (key: string, code: string, keyCode: number, down: boolean) => {
+    if (!isStarted) {
+      // The press that starts the game isn't passed on, so it doesn't also pick a menu item.
+      if (down) start();
+      return;
+    }
+    canvas()?.dispatchEvent(keyEvent(down ? 'keydown' : 'keyup', key, code, keyCode));
+  };
   const api: ShimApi = {
     press(button, down) {
       const k = KEYS[button];
-      if (!k) return;
-      if (!isStarted) {
-        // The press that starts the game isn't passed on, so it doesn't also pick a menu item.
-        if (down) start();
-        return;
-      }
-      canvas()?.dispatchEvent(keyEvent(down ? 'keydown' : 'keyup', k[0], k[1], k[2]));
+      if (k) fireKey(k[0], k[1], k[2], down);
+    },
+    key(code, down) {
+      const k = KEYBOARD_KEYS.get(code);
+      if (k) fireKey(k[0], code, k[1], down);
     },
     started: () => isStarted,
   };

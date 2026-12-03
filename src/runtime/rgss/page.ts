@@ -72,6 +72,13 @@ const EXTRA_KEYS: Record<string, string> = {
   Escape: 'KeyX',
 };
 
+/**
+ * Keyboard keys an on-screen button the player added can press here: the ones
+ * RETROARCH_KEYS gives the engine, and those EXTRA_KEYS stands in for. The
+ * engine reads no others.
+ */
+const TOUCH_KEYS = ['KeyZ', 'KeyX', 'ShiftLeft', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyW', 'ControlLeft', 'AltLeft', 'Enter', 'Space', 'Escape'];
+
 const PAGE_CSS = `
 .rgss-overlay { z-index: 8; background: #000; padding: 24px calc(var(--safe-right) + 24px) 24px calc(var(--safe-left) + 24px); text-align: center; }
 .rgss-overlay .progress-bar { width: min(300px, 72vw); }
@@ -82,7 +89,7 @@ const PAGE_CSS = `
 .rgss-canvas { outline: none; }
 .rgss-error { max-width: min(560px, 90vw); max-height: 40vh; overflow: auto; white-space: pre-wrap; text-align: left; }
 .rgss-play { width: 84px; height: 84px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--accent-ink); }
-.rgss-canvas { touch-action: none; }
+.rgss-canvas { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 `;
 
 // ---- capture the engine's audio, so a tap can wake it (iPhone starts audio paused) ----
@@ -587,7 +594,14 @@ async function backToLibrary(): Promise<void> {
 
 function toggleControls(on: boolean) {
   if (on && !controls) {
-    const api = { press: (b: Button, down: boolean) => fireKey(BUTTON_KEYS[b], down), started: () => rubyStarted } satisfies ShimApi;
+    const api = {
+      press: (b: Button, down: boolean) => fireKey(BUTTON_KEYS[b], down),
+      key: (code: string, down: boolean) => {
+        if (TOUCH_KEYS.includes(code)) fireKey(EXTRA_KEYS[code] ?? code, down);
+      },
+      keys: TOUCH_KEYS,
+      started: () => rubyStarted,
+    } satisfies ShimApi;
     controls = createTouchControls(() => api, {
       layout: touchLayout,
       onSave: (layout) => {

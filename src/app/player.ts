@@ -186,16 +186,12 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
       }
     });
     pinch.enabled = (await getMeta<boolean>('pinch-zoom')) ?? false;
-    const showControls = (await getMeta<boolean>(`controls:${game.id}`)) ?? defaultControls(game);
+    // On unless the player hid them for this game (the game menu's "Hide touch controls").
+    const showControls = (await getMeta<boolean>(`controls:${game.id}`)) ?? true;
     touchLayout = (await getMeta<TouchLayout>(`touch-layout:${game.id}`)) ?? (await getMeta<TouchLayout>('touch-layout')) ?? null;
     if (showControls) toggleControls(true);
     void lockScreen();
   })();
-
-  function defaultControls(game: GameRecord): boolean {
-    // MV and MZ understand taps, so the overlay starts hidden for them.
-    return !(game.engine === 'mv' || game.engine === 'mz');
-  }
 
   function toggleControls(on: boolean) {
     if (on && !controls) {
