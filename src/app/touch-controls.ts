@@ -258,12 +258,14 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
 
     const hint = h('p', null, HINT);
     const doesInput = h('select', { 'aria-label': 'What it does', disabled: true });
-    const doesRow = h('label', { class: 'tc-row does off' }, h('span', null, 'Does'), doesInput);
+    const doesRow = h('label', { class: 'tc-row does' }, h('span', null, 'Does'), doesInput);
     const sizeInput = h('input', { type: 'range', min: String(MIN_SCALE * 100), max: String(MAX_SCALE * 100), step: '5', value: '100', disabled: true, 'aria-label': 'Size' });
     const sizeOut = h('output', null, '');
-    const sizeRow = h('label', { class: 'tc-row off' }, h('span', null, 'Size'), sizeInput, sizeOut);
+    const sizeRow = h('label', { class: 'tc-row' }, h('span', null, 'Size'), sizeInput, sizeOut);
     const visInput = h('input', { type: 'range', min: String(MIN_OPACITY * 100), max: '100', step: '5', value: String(Math.round(state.opacity * 100)), 'aria-label': 'Visibility' });
     const visOut = h('output', null, `${Math.round(state.opacity * 100)}%`);
+    const visRow = h('label', { class: 'tc-row' }, h('span', null, 'Visibility'), visInput, visOut);
+    const sidesNote = h('p', { class: 'small' }, 'Portrait and landscape keep their own spots and sizes.');
     const addBtn = h('button', { class: 'btn secondary' }, 'Add button');
     const removeBtn = h('button', { class: 'btn secondary remove', disabled: true }, 'Remove');
 
@@ -295,10 +297,11 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
       const spec = specOf(selected);
       if (!spec) selected = null;
       for (const [id, f] of frames) f.classList.toggle('selected', id === selected);
-      hint.textContent = spec ? `${nameOf(spec.does)}: drag to move it, or change it below.` : HINT;
+      hint.textContent = spec ? `${nameOf(spec.does)}: drag to move it, or change it below. Tap an empty spot to go back.` : HINT;
       doesInput.disabled = sizeInput.disabled = removeBtn.disabled = !spec;
-      doesRow.classList.toggle('off', !spec);
-      sizeRow.classList.toggle('off', !spec);
+      // A control picked: what it does, its size, Remove. Nothing picked: settings for them all.
+      doesRow.hidden = sizeRow.hidden = removeBtn.hidden = !spec;
+      visRow.hidden = sidesNote.hidden = !!spec;
       addBtn.disabled = controlsOf().length >= MAX_CONTROLS;
       fillDoes(spec);
       showSize();
@@ -490,9 +493,9 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
       hint,
       doesRow,
       sizeRow,
-      h('label', { class: 'tc-row' }, h('span', null, 'Visibility'), visInput, visOut),
+      visRow,
       h('div', { class: 'tc-panel-buttons' }, addBtn, removeBtn),
-      h('p', { class: 'small' }, 'Spots and sizes are kept separately for portrait and landscape.'),
+      sidesNote,
       h(
         'div',
         { class: 'tc-panel-buttons' },
@@ -507,6 +510,7 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
       if (e.target === layer) {
         selected = null;
         showSelection();
+        placePanel();
       }
     });
     layer.addEventListener('contextmenu', (e) => e.preventDefault());
