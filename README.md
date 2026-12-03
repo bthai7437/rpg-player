@@ -1,8 +1,8 @@
 # RPG Player
 
-A free web app that plays RPG Maker games on your iPhone, or in any modern
-browser. Add it to your Home Screen and it works like an app, offline, with no
-App Store. Your games and saves stay on your device: nothing is uploaded.
+A free web app that plays RPG Maker games on any phone, tablet or computer,
+in a modern browser. Add it to your Home Screen and it works like an app,
+offline, with no app store. Your games and saves stay on your device: nothing is uploaded.
 
 **Open the app: https://rpg-player.pages.dev**
 
@@ -16,9 +16,16 @@ RPG Player doesn't come with any games. You add your own.
 | 2000, 2003 | Games that use the RTP need your own copy of it (see [RTPs](#rtps)). |
 | XP, VX, VX Ace | Experimental. Games that use the RTP need your own copy of it. |
 
-## Put it on your iPhone
+## Install it
 
-You can use Safari, Chrome, Edge or Firefox (iOS 17 or later).
+Installing is optional, since RPG Player also plays games in a normal browser
+tab (not a private one). An installed app opens full screen or in its own
+window, works without Wi-Fi, and is easy to find again. There's a step-by-step
+guide at https://rpg-player.pages.dev/install.html.
+
+### iPhone and iPad
+
+Use Safari, Chrome, Edge or Firefox (iOS 17 or later).
 
 1. Open https://rpg-player.pages.dev in your browser.
 2. Open the browser's **Share** menu. In Safari on iOS 26 and later, tap **•••**
@@ -27,23 +34,21 @@ You can use Safari, Chrome, Edge or Firefox (iOS 17 or later).
 3. Tap **Add to Home Screen** (leave **Open as Web App** on if you see it), then **Add**.
 4. Open RPG Player from your Home Screen.
 
-Always play from the Home Screen icon. It opens full screen, works without
-Wi-Fi, and keeps its own games and saves, separate from your browser's tabs.
-There's a step-by-step guide at https://rpg-player.pages.dev/install.html.
+On iPhone and iPad, always play from the Home Screen icon. It keeps its own
+games and saves, separate from your browser's tabs, and the device is less
+likely to clear them.
 
-## Other devices
+### Android
 
-RPG Player also works in a current Chrome, Edge, Firefox or Safari on Android
-or a computer. Use a normal window, not a private one.
+1. Open https://rpg-player.pages.dev in Chrome.
+2. Open the browser menu (**⋮**) and tap **Add to Home screen** or **Install app**.
+3. Open RPG Player from your Home Screen.
 
-- **Android:** in Chrome, open the browser menu and tap **Add to Home screen**
-  (or **Install app**).
-- **Computer:** in Chrome or Edge, click the install icon at the right of the
-  address bar. In Safari on a Mac, choose **File > Add to Dock**.
-- Any of these browsers can also just play games in a normal tab.
+### Computer
 
-Installing is optional off iPhone, but an installed app opens in its own window
-and is easy to find again.
+- **Chrome or Edge:** click the install icon at the right of the address bar.
+- **Safari on a Mac:** choose **File > Add to Dock**.
+- **Other browsers:** play in a normal tab.
 
 ## Add a game
 

@@ -68,12 +68,18 @@ export function settingsView(root: HTMLElement): void {
         ),
         h('button', { class: 'btn secondary', onClick: () => void controllerDialog() }, 'Controller buttons'),
       ),
-      isIOS && !isStandalone
+      !isStandalone
         ? h(
             'section',
             null,
-            h('h2', null, 'Install on your iPhone'),
-            h('p', null, 'In Safari, Chrome, Edge or Firefox, open the Share menu, then tap "Add to Home Screen". The app then opens full screen and works without Wi-Fi. Games added in a browser tab and on the Home Screen are kept separately.'),
+            h('h2', null, 'Install the app'),
+            h(
+              'p',
+              null,
+              isIOS
+                ? 'In Safari, Chrome, Edge or Firefox, open the Share menu, then tap "Add to Home Screen". The app then opens full screen and works without Wi-Fi. Games added in a browser tab and on the Home Screen are kept separately.'
+                : 'In Chrome or Edge, choose Install app (or Add to Home screen) from the browser menu, or click the install icon in the address bar. The app then opens in its own window and works without Wi-Fi.',
+            ),
             h('p', null, h('a', { href: '/install.html' }, 'Step-by-step guide')),
           )
         : null,
