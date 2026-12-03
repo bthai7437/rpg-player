@@ -93,6 +93,8 @@ async function restoreFiles(files: File[]): Promise<void> {
   );
   if (!ok) return;
 
+  // They are restoring a backup, so the first-game note about backups isn't needed.
+  await putMeta('backup-note-shown', true).catch(() => {});
   const notes: string[] = [];
   let settingsDone = false;
   for (const f of sorted.settings) {

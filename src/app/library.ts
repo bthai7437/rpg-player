@@ -3,7 +3,7 @@ import { encodingLabel, TEXT_ENCODINGS } from '../runtime/easyrpg/game-info';
 import { getRgssGameReady } from '../runtime/rgss/prepare';
 import { getSaves, listGames, putGame } from '../shared/db';
 import { ENGINE_LABELS, isRgss, type GameRecord } from '../shared/types';
-import { autoBackupSoon, backUpChanges, folderStatus, markSavesBackedUp, onAutoBackupChange, reminderDue, resumeFolder, setAskToBackUp, snoozeReminder } from './auto-backup';
+import { autoBackupSoon, backUpChanges, folderStatus, markSavesBackedUp, onAutoBackupChange, reminderDue, resumeFolder, firstGameNote, setAskToBackUp, showBackupWhy, snoozeReminder } from './auto-backup';
 import { agoText } from '../shared/backup-files';
 import { backUpGames } from './backup-ui';
 import { coverUrl, upgradeCovers } from './covers';
@@ -190,7 +190,7 @@ function backupBanner(el: HTMLElement): () => void {
           'div',
           { class: 'hint backup-hint' },
           icon('save', 18),
-          h('span', null, due.lastAt ? `Back up now? You have new saves since your last backup (${agoText(due.lastAt)}).` : 'Back up now? Your games and saves aren\'t backed up yet.'),
+          h('span', null, h('strong', null, 'Back up now? '), due.lastAt ? `You have new saves since your last backup (${agoText(due.lastAt)}).` : 'Your games and saves aren\'t backed up yet.', ' ', h('button', { class: 'link-btn', onClick: () => void showBackupWhy() }, 'Why?')),
           h('button', { class: 'btn primary', onClick: () => void backUpChanges() }, 'Back up'),
           h('button', { class: 'btn secondary', onClick: () => void snoozeReminder() }, 'Later'),
           h('button', { class: 'btn secondary', onClick: () => void setAskToBackUp(false).then(() => toast('Won\'t ask again. You can turn it back on in Settings.')) }, "Don't ask again"),
@@ -201,9 +201,12 @@ function backupBanner(el: HTMLElement): () => void {
     el.replaceChildren(
       h(
         'p',
-        { class: 'small backup-line' },
-        `Last backup: ${agoText(due.lastAt)}. `,
+        { class: `backup-line${due.count ? ' due' : ''}` },
+        icon('save', 16),
+        ` Last backup: ${agoText(due.lastAt)}. `,
         h('button', { class: 'link-btn', onClick: () => void backUpChanges() }, 'Back up'),
+        ' · ',
+        h('button', { class: 'link-btn', onClick: () => void showBackupWhy() }, 'Why?'),
       ),
     );
   };
@@ -277,6 +280,7 @@ export async function addGame(file: File, refresh: () => Promise<void> | void, c
     if (out.result.warnings.length) {
       await alertDialog('Added, with notes', h('ul', { class: 'notes' }, ...out.result.warnings.map((w) => h('li', null, w))));
     }
+    await firstGameNote().catch(() => {});
     return true;
   } catch (e) {
     dlg.close();

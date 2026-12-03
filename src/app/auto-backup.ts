@@ -26,8 +26,8 @@ import type { GameRecord } from '../shared/types';
 import { storedZip } from '../shared/zip-writer';
 import { rtpFileName, SETTINGS_FILE } from '../shared/backup-files';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { confirmDialog, progressDialog, toast } from './dialogs';
-import { formatBytes, isIOS } from './dom';
+import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
+import { formatBytes, h, isIOS } from './dom';
 import { canPickFolder, makeGameBackup, pickBackupFolder, writeToFolder } from './game-backup';
 import { currentPath } from './router';
 import { rgssRtpPaths } from './rtp';
@@ -392,6 +392,8 @@ export async function backUpToFolder(opts: { games?: boolean; report?: boolean }
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Backs up to the linked folder after a short pause, so several triggers make one run. */
 export function autoBackupSoon(delay = 3000): void {
+  // Without a folder there is nothing to write, but the library's "Last backup" line may change.
+  if (!canPickFolder()) return changed();
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => {
     timer = null;
@@ -576,4 +578,48 @@ async function shareFiles(files: File[]): Promise<boolean> {
     await new Promise((r) => setTimeout(r, 400));
   }
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Telling people why
+
+const NOTE_SHOWN_KEY = 'backup-note-shown';
+
+/** The highlighted explanation: why backups matter here, and how to make one. */
+export function backupWhy(): HTMLElement {
+  return h(
+    'div',
+    { class: 'callout' },
+    h('p', null, h('strong', null, 'Your games and saves live only in this app.'), ' Deleting the app, or clearing the browser\'s data, deletes them.'),
+    canPickFolder()
+      ? h('p', null, 'Turn on Automatic backup in Settings and pick a folder. The app then copies everything there by itself.')
+      : h(
+          'p',
+          null,
+          isIOS ? 'iPhone doesn\'t let apps save files by themselves, so back up now and then:' : 'This browser doesn\'t let apps save files by themselves, so back up now and then:',
+        ),
+    canPickFolder()
+      ? ''
+      : h(
+          'ol',
+          null,
+          h('li', null, 'Tap Back up in the library.'),
+          h('li', null, isIOS ? 'Tap Save, then "Save to Files".' : 'Save the files.'),
+          h('li', null, isIOS ? 'Pick a folder in iCloud Drive. Choose Replace if asked.' : 'Keep them in one folder.'),
+        ),
+    h('p', null, 'To get everything back, use Restore from backup in Settings.'),
+  );
+}
+
+/** "Why?" next to "Last backup". */
+export function showBackupWhy(): Promise<void> {
+  return alertDialog('Keep your saves safe', backupWhy());
+}
+
+/** Once, after the first game is added, where backups can't be automatic. */
+export async function firstGameNote(): Promise<void> {
+  if (canPickFolder()) return;
+  if (await getMeta<boolean>(NOTE_SHOWN_KEY).catch(() => true)) return;
+  await putMeta(NOTE_SHOWN_KEY, true);
+  await showBackupWhy();
 }

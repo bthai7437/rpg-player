@@ -1,7 +1,7 @@
 /** Settings and information: storage space, protection from clearing, version, credits. */
 import { listGames } from '../shared/db';
 import { listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
-import { backUpChanges, backUpToFolder, folderStatus, linkFolder, onAutoBackupChange, askToBackUp, resumeFolder, setAskToBackUp, unlinkFolder } from './auto-backup';
+import { backupWhy, backUpChanges, backUpToFolder, folderStatus, linkFolder, onAutoBackupChange, askToBackUp, resumeFolder, setAskToBackUp, unlinkFolder } from './auto-backup';
 import { agoText } from '../shared/backup-files';
 import { backUpGames } from './backup-ui';
 import { restoreFromBackup } from './restore-all';
@@ -54,6 +54,7 @@ export function settingsView(root: HTMLElement): () => void {
         'section',
         null,
         h('h2', null, 'Backups'),
+        backupWhy(),
         h(
           'p',
           { class: 'small' },
