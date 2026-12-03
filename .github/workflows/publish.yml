@@ -1,0 +1,71 @@
+# Publishes the app to Cloudflare Pages (https://rpg-player.pages.dev) each time
+# something is merged into main, the way `npm run deploy` does on a computer:
+# the type check, the tests and the build run first, and nothing is published if
+# any of them fails. Pull requests get the same checks and build, unpublished.
+#
+# It needs two repository secrets (Settings > Secrets and variables > Actions):
+#   CLOUDFLARE_API_TOKEN   a Cloudflare account API token with "Cloudflare Pages: Edit"
+#   CLOUDFLARE_ACCOUNT_ID  the Cloudflare account's ID
+# To publish main again by hand: Actions > Publish > Run workflow.
+name: Publish
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time for main, in order. A newer push to a pull request stops its older check.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  check:
+    name: Check and build
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Note the version built
+        run: |
+          echo "::notice title=Built::Service worker $(grep -o 'shell-[0-9a-f]\{10\}' dist/sw.js | head -n 1)"
+
+  publish:
+    name: Check, build and publish
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      # scripts/deploy.mjs: checks that this is main as pushed, runs the type check
+      # and tests, builds, then uploads dist/ with wrangler to the Pages project rpg-player.
+      - name: Check, test, build and publish
+        run: npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+      - name: Note the version published
+        run: |
+          echo "::notice title=Published::Service worker $(grep -o 'shell-[0-9a-f]\{10\}' dist/sw.js | head -n 1)"
