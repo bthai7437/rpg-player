@@ -263,3 +263,11 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 .tc-row.off { opacity: 0.4; }
 .tc-panel-buttons { display: flex; gap: 8px; margin-top: 2px; }
 .tc-panel-buttons .btn { flex: 1; min-height: 40px; padding: 0 10px; font-size: 15px; }
+
+/* Settings: RTPs */
+.rtp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--panel-2); }
+.rtp-row:last-of-type { margin-bottom: 10px; }
+.rtp-help { margin-top: 12px; }
+.rtp-help summary { cursor: pointer; color: var(--text); }
+.rtp-help ol { padding-left: 20px; margin: 8px 0; }
+.rtp-help li { margin-bottom: 6px; overflow-wrap: anywhere; }

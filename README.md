@@ -16,12 +16,16 @@ or `.7z` of the game's folder.
 | RPG Maker | Runs in | Notes |
 | --- | --- | --- |
 | MV, MZ | the game's own engine, in the browser | "PC mode" stands in for the desktop features (NW.js) that most PC releases use. |
-| 2000, 2003 | [EasyRPG Player](https://easyrpg.org/) 0.8.1.1 | Games that rely on the RTP may show missing graphics or sounds. |
-| XP, VX, VX Ace | [mkxp-z](https://github.com/mkxp-z/mkxp-z) (libretro web build) | Experimental. Games that need the RTP stop with a message on the public site. Needs cross-origin isolation (see `public/_headers`). |
+| 2000, 2003 | [EasyRPG Player](https://easyrpg.org/) 0.8.1.1 | Games that rely on the RTP need the player's own copy (Settings, RTPs). |
+| XP, VX, VX Ace | [mkxp-z](https://github.com/mkxp-z/mkxp-z) (libretro web build) | Experimental. Games that need the RTP need the player's own copy (Settings, RTPs), or stop with a message saying so. Needs cross-origin isolation (see `public/_headers`). |
 
 **RTPs are not included.** RPG Maker's Run Time Packages belong to Kadokawa and
-Enterbrain, so they are never part of this repository or the website. On your own
-PC, the optional home server (below) can hand your installed RTPs to the app.
+Enterbrain, so they are never part of this repository or the website. Players who
+own one add it themselves: zip the installed RTP folder, then **Settings > RTPs > Add
+an RTP**. The app tells which RTP it is (2000, 2003, XP, VX or VX Ace), keeps it in
+the browser's private storage, and every game of that version uses it
+(`src/shared/rtp.ts`). On your own PC, the optional home server (below) can also hand
+your installed RTPs to the app.
 
 ## Build it
 

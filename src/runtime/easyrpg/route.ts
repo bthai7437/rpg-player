@@ -25,14 +25,14 @@ export interface EasyRpgPageConfig {
   args: string[];
 }
 
-const indexCache = new WeakMap<GameManifest, string>();
+/** The game's index, by the RTP files it was made with. */
+const indexCache = new WeakMap<GameManifest, { rtp: readonly string[]; json: string }>();
 
-function indexFor(manifest: GameManifest): string {
-  let json = indexCache.get(manifest);
-  if (json === undefined) {
-    json = buildIndexJson(manifest.paths);
-    indexCache.set(manifest, json);
-  }
+function indexFor(manifest: GameManifest, rtpPaths: readonly string[]): string {
+  const cached = indexCache.get(manifest);
+  if (cached?.rtp === rtpPaths) return cached.json;
+  const json = buildIndexJson(manifest.paths, new Date(), rtpPaths);
+  indexCache.set(manifest, { rtp: rtpPaths, json });
   return json;
 }
 
@@ -45,6 +45,8 @@ export function easyRpgRoute(
   record: GameRecord,
   manifest: GameManifest,
   bootScript: string,
+  /** Files of the RTPs the player added (shared/rtp.ts), for names the game doesn't have. */
+  rtpPaths: readonly string[] = [],
 ): Response | string {
   if (rel === '') {
     return new Response(playerPage(record, bootScript), {
@@ -54,7 +56,7 @@ export function easyRpgRoute(
   if (rel.toLowerCase().startsWith(GAME_PREFIX)) {
     const inner = rel.slice(GAME_PREFIX.length);
     if (inner.toLowerCase() === 'index.json') {
-      return new Response(indexFor(manifest), {
+      return new Response(indexFor(manifest, rtpPaths), {
         headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache' },
       });
     }

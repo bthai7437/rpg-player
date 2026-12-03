@@ -1,10 +1,13 @@
 /** Messages between the app page and the import worker. */
+import type { RtpKind } from '../shared/rtp';
 import type { Engine } from '../shared/types';
 
 export interface ImportRequest {
   type: 'start';
   file: File;
   gameId: string;
+  /** The archive is an RTP (Settings), not a game. */
+  rtp?: boolean;
 }
 
 /** reading: the archive's list of files; unpacking: 7-Zip at work (rar, 7z…); copying: files into storage. */
@@ -54,6 +57,8 @@ export interface ImportResult {
   pcSaves: PcSave[];
   warnings: string[];
   nameEncoding: string;
+  /** Set when an RTP was imported (see shared/rtp.ts). */
+  rtp?: RtpKind;
 }
 
 export type ImportErrorCode =

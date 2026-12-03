@@ -61,7 +61,7 @@ export function gatherGameFiles(game: GameRecord, manifest: GameManifest, task: 
             }
             const rtp = await ensureRtp(store, name, task);
             if (rtp) found.push(rtp);
-            else warnings.push(`This game needs the ${rtpLabel(name)}, which isn't available here. Some pictures or sounds may be missing.`);
+            else warnings.push(`This game needs the ${rtpLabel(name)}, which hasn't been added (Settings, RTPs). Some pictures or sounds may be missing.`);
           }
           return [gameIni, found] as const;
         }),

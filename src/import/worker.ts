@@ -16,6 +16,7 @@ import { patiently, shardOf } from '../shared/opfs';
 import { ENGINE_LABELS, isRgss, PLAYABLE_ENGINES, type Engine } from '../shared/types';
 import { pickTitle as pickRm2kTitle, saveFileName as rm2kSaveName } from '../runtime/easyrpg/game-info';
 import { pickTitle as pickRgssTitle, rgssSaveFileName } from '../runtime/rgss/game-ini';
+import { detectRtp, isRm2kRtp, listRtps, RTP_LABELS, type RtpKind } from '../shared/rtp';
 import { makeFilterContext, pcSaveKind, shouldSkip, type PcSaveKind } from './filter';
 import type { ImportErrorCode, ImportMessage, ImportPhase, ImportRequest, ImportResult, PcSave, SystemInfo } from './protocol';
 import { extractArchive, listArchive, SevenZipError, type ArchiveInput, type ExtractTarget, type SevenZipLoader } from './sevenzip';
@@ -81,7 +82,8 @@ function archiveErrorText(err: SevenZipError): string {
   }
 }
 
-async function run({ file, gameId }: ImportRequest): Promise<void> {
+async function run({ file, gameId, rtp }: ImportRequest): Promise<void> {
+  const mode: PlanMode = rtp ? 'rtp' : 'game';
   post({ type: 'progress', phase: 'reading', done: 0, total: 1 });
   const kind = sniffArchiveType(new Uint8Array(await file.slice(0, 8).arrayBuffer()));
   if (kind !== 'rar' && kind !== '7z') {
@@ -99,7 +101,7 @@ async function run({ file, gameId }: ImportRequest): Promise<void> {
         const path = normalizeRelPath(entry.name);
         return path ? [{ item: entry, path, size: entry.size, encrypted: entry.encrypted }] : [];
       });
-      const plan = planImport(items, 'zip');
+      const plan = planImport(items, 'zip', mode);
       const plain = (e: ZipEntry) => e.method === 0 || e.method === 8;
       if (plan.keep.every((f) => plain(f.item)) && plan.saveFiles.every((f) => plain(f.item))) {
         return importZip(file, gameId, zip, plan);
@@ -107,7 +109,7 @@ async function run({ file, gameId }: ImportRequest): Promise<void> {
       // Deflate64, BZIP2, LZMA and the like: 7-Zip unpacks those.
     }
   }
-  return importArchive(file, gameId);
+  return importArchive(file, gameId, mode);
 }
 
 // --- Deciding what to keep ---
@@ -131,10 +133,16 @@ interface Plan<T> {
   saveFiles: Array<Planned<T> & { kind: PcSaveKind }>;
   warnings: string[];
   totalBytes: number;
+  /** Set when the archive is an RTP rather than a game. */
+  rtp?: RtpKind;
 }
 
+/** What the archive should hold: a game, or an RTP for Settings. */
+type PlanMode = 'game' | 'rtp';
+
 /** Finds the game in an archive's file list and picks its files. `what` names the archive in messages. */
-function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive'): Plan<T> {
+function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: PlanMode = 'game'): Plan<T> {
+  if (mode === 'rtp') return planRtp(files, what);
   const det = detectEngine(files.map((f) => f.path));
   if (det.engine === 'unknown') {
     if (det.hint === 'nested-archive') {
@@ -193,6 +201,37 @@ function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive'): Plan<T> {
     );
   }
   return { det, keep, saveFiles, warnings, totalBytes: keep.reduce((n, f) => n + f.size, 0) };
+}
+
+/** An RTP's files: those in its asset folders, whichever RTP it is. */
+function planRtp<T>(files: PlanItem<T>[], what: 'zip' | 'archive'): Plan<T> {
+  const found = detectRtp(files.map((f) => f.path));
+  if ('error' in found) {
+    if (found.error === 'is-game') {
+      throw new ImportError('no-game', `This ${what} holds a game, not an RTP. Add games from the library.`);
+    }
+    if (files.some((f) => f.path.toLowerCase().endsWith('.exe')) && files.length < 20) {
+      throw new ImportError(
+        'exe-only',
+        `This ${what} has the RTP's installer, which only runs on Windows. Install the RTP on a PC, then zip the installed RTP folder and add that zip.`,
+      );
+    }
+    throw new ImportError('no-game', `No RTP was found in this ${what}. Zip the RTP folder itself (the one with "Graphics" and "Audio" folders, or "CharSet" and "Music" folders for 2000/2003) and add that zip.`);
+  }
+  const warnings: string[] = [];
+  const keep: Planned<T>[] = [];
+  const seen = new Set<string>();
+  for (const { index, rel } of found.keep) {
+    const key = lookupKey(rel);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    keep.push({ ...files[index], rel });
+  }
+  if (keep.some((f) => f.encrypted)) {
+    throw new ImportError('encrypted', `This ${what} is password-protected. Unzip it on a computer and zip it again without a password.`);
+  }
+  const engine: Engine = isRm2kRtp(found.kind) ? 'rm2k' : found.kind === 'Standard' ? 'xp' : found.kind === 'RPGVX' ? 'vx' : 'vxace';
+  return { det: { engine, root: found.root }, keep, saveFiles: [], warnings, totalBytes: keep.reduce((n, f) => n + f.size, 0), rtp: found.kind };
 }
 
 // --- Storage ---
@@ -332,7 +371,7 @@ const sevenZip: SevenZipLoader = (() => {
   };
 })();
 
-async function importArchive(file: File, gameId: string): Promise<void> {
+async function importArchive(file: File, gameId: string, mode: PlanMode): Promise<void> {
   const input: ArchiveInput = { kind: 'file', file, name: file.name };
   const listing = await listArchive(sevenZip, input);
   if (listing.multiVolume) {
@@ -349,7 +388,7 @@ async function importArchive(file: File, gameId: string): Promise<void> {
     const path = normalizeRelPath(item.path);
     return path ? [{ item, path, size: item.size, encrypted: item.encrypted }] : [];
   });
-  const plan = planImport(items, 'archive');
+  const plan = planImport(items, 'archive', mode);
   const { keep, saveFiles, warnings, totalBytes } = plan;
 
   // Everything kept passes through the temporary file, which shrinks as files
@@ -513,12 +552,21 @@ async function finishImport<T>(
     return [{ kind: s.kind, name: s.rel.slice(5).toLowerCase(), text: new TextDecoder().decode(s.data) }];
   });
 
+  // A 2000/2003 game that relies on the RTP ("FullPackageFlag" off), when none was added.
+  if (!plan.rtp && det.engine === 'rm2k' && !/^\s*FullPackageFlag\s*=\s*1/im.test(new TextDecoder('latin1').decode(meta.get('rpg_rt.ini') ?? new Uint8Array()))) {
+    const rtps = await listRtps().catch(() => []);
+    if (!rtps.some((r) => isRm2kRtp(r.kind))) {
+      warnings.push('This game may use pictures and sounds from the RPG Maker 2000/2003 RTP. If some are missing, add your own copy of the RTP in Settings, under RTPs.');
+    }
+  }
+
   const system = parseSystem(meta.get('data/system.json'));
   const result: ImportResult = {
     engine: det.engine,
     engineVersion: readVersion(meta.get(det.engine === 'mz' ? 'js/rmmz_core.js' : 'js/rpg_core.js')),
-    title:
-      det.engine === 'rm2k'
+    title: plan.rtp
+      ? RTP_LABELS[plan.rtp]
+      : det.engine === 'rm2k'
         ? pickRm2kTitle(meta.get('rpg_rt.ini'), det.root, file.name, nameEncoding)
         : isRgss(det.engine)
           ? pickRgssTitle(meta.get('game.ini'), det.root, file.name)
@@ -530,6 +578,7 @@ async function finishImport<T>(
     pcSaves,
     warnings,
     nameEncoding,
+    rtp: plan.rtp,
   };
   post({ type: 'done', result });
 }

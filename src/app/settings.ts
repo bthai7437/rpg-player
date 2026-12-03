@@ -1,8 +1,10 @@
 /** Settings and information: storage space, protection from clearing, version, credits. */
 import { listGames } from '../shared/db';
-import { toast } from './dialogs';
+import { listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
+import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
 import { navigate } from './router';
+import { importRtp, removeRtp } from './rtp';
 import { workerInfo } from './sw-client';
 
 /** Where the app's source code is published (the GNU GPL asks for it to be easy to find). */
@@ -12,6 +14,7 @@ export function settingsView(root: HTMLElement): void {
   const storage = h('dl', { class: 'info' }, h('dt', null, 'Space used'), h('dd', null, '…'));
   const appInfo = h('dl', { class: 'info' }, h('dt', null, 'Version'), h('dd', null, '…'));
   const protect = h('div');
+  const rtpList = h('div');
 
   root.append(
     h(
@@ -24,6 +27,35 @@ export function settingsView(root: HTMLElement): void {
         h('h1', null, 'Settings'),
       ),
       h('section', null, h('h2', null, 'Storage'), storage, protect),
+      h(
+        'section',
+        null,
+        h('h2', null, 'RTPs (Run Time Packages)'),
+        h(
+          'p',
+          { class: 'small' },
+          'Many 2000, 2003, XP, VX and VX Ace games use pictures and sounds from RPG Maker\'s RTP instead of carrying their own. The RTPs are copyrighted, so RPG Player can\'t include them, but you can add your own copy here once and every game will use it.',
+        ),
+        rtpList,
+        h(
+          'details',
+          { class: 'small rtp-help' },
+          h('summary', null, 'How do I get an RTP?'),
+          h(
+            'ol',
+            null,
+            h('li', null, 'On a Windows PC, install the RTP: it comes with RPG Maker (Steam or other), and the official RPG Maker website offers each one as a free download.'),
+            h(
+              'li',
+              null,
+              'Find the installed RTP folder. Usually: XP "C:\\Program Files (x86)\\Common Files\\Enterbrain\\RGSS\\Standard", VX "…\\RGSS2\\RPGVX", VX Ace "…\\RGSS3\\RPGVXAce". For 2000/2003, the "RTP" folder of the RTP install.',
+            ),
+            h('li', null, 'Right-click the folder, choose "Compress to ZIP file", and send the zip to your phone (AirDrop, iCloud Drive, email…).'),
+            h('li', null, 'Tap "Add an RTP" and pick the zip. The app works out which RTP it is.'),
+          ),
+          h('p', null, 'The installer itself (.exe) only runs on Windows, so add the installed folder, not the installer. For 2000/2003, add the RTP in the same language as the game (English or Japanese), since their file names differ.'),
+        ),
+      ),
       isIOS && !isStandalone
         ? h(
             'section',
@@ -84,6 +116,7 @@ export function settingsView(root: HTMLElement): void {
       ...(est?.quota ? [h('dt', null, 'Space available to the app'), h('dd', null, formatBytes(est.quota))] : []),
     );
     await renderProtect();
+    await renderRtps();
     const info = await workerInfo();
     appInfo.replaceChildren(
       h('dt', null, 'Version'),
@@ -92,6 +125,70 @@ export function settingsView(root: HTMLElement): void {
       h('dd', null, info ? (info.relay ? 'through the app window (fallback)' : 'direct') : '—'),
     );
   })();
+
+  async function renderRtps() {
+    const have = await listRtps().catch(() => [] as RtpRecord[]);
+    const order = Object.keys(RTP_LABELS) as RtpKind[];
+    have.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    const rows = have.map((r) =>
+      h(
+        'div',
+        { class: 'rtp-row' },
+        h('div', null, h('div', null, RTP_LABELS[r.kind]), h('div', { class: 'small' }, `${r.files.toLocaleString()} files, ${formatBytes(r.bytes)}`)),
+        h(
+          'button',
+          {
+            class: 'btn secondary',
+            onClick: async () => {
+              const ok = await confirmDialog(`Remove the ${RTP_LABELS[r.kind]}?`, 'Games that use it will miss some pictures and sounds until you add it again.', 'Remove', true);
+              if (!ok) return;
+              await removeRtp(r);
+              toast(`Removed the ${RTP_LABELS[r.kind]}.`);
+              await renderRtps();
+            },
+          },
+          'Remove',
+        ),
+      ),
+    );
+    const input = h('input', {
+      type: 'file',
+      accept: isIOS ? undefined : '.zip,.rar,.7z,application/zip,application/x-zip-compressed',
+      class: 'hidden-input',
+      onChange: () => {
+        const f = input.files?.[0];
+        input.value = '';
+        if (f) void addRtp(f);
+      },
+    });
+    rtpList.replaceChildren(
+      ...(rows.length ? rows : [h('p', { class: 'small' }, 'No RTPs added yet.')]),
+      input,
+      h('button', { class: 'btn primary', onClick: () => input.click() }, 'Add an RTP'),
+    );
+  }
+
+  async function addRtp(file: File) {
+    let cancel = () => {};
+    const dlg = progressDialog(`Adding ${file.name}`, () => cancel());
+    const running = importRtp(file, (p) => {
+      const text =
+        p.phase === 'reading' ? 'Reading the archive…' : p.phase === 'unpacking' ? 'Unpacking…' : p.phase === 'packing' ? 'Getting it ready for games…' : p.phase === 'finishing' ? 'Finishing up…' : 'Copying files…';
+      const measured = p.phase !== 'reading' && p.phase !== 'finishing' && p.total > 0;
+      dlg.update(text, measured ? p.done / p.total : null, measured ? `${formatBytes(p.done)} of ${formatBytes(p.total)}` : undefined);
+    });
+    cancel = running.cancel;
+    try {
+      const rec = await running.done;
+      dlg.close();
+      toast(`Added the ${RTP_LABELS[rec.kind]}. Games that need it can now use it.`);
+    } catch (e) {
+      dlg.close();
+      const err = e as { code?: string; message?: string };
+      if (err.code !== 'cancelled') await alertDialog("Couldn't add this RTP", err.message ?? String(e));
+    }
+    await renderRtps();
+  }
 
   async function renderProtect() {
     const persisted = await navigator.storage?.persisted?.().catch(() => false);

@@ -339,7 +339,7 @@ async function showGameError() {
       'p',
       null,
       missingFile && rtpWarnings.length
-        ? "It couldn't find a file it needs, which is probably part of RPG Maker's RTP (Run Time Package). RPG Player can't include RTPs, because they're copyrighted."
+        ? "It couldn't find a file it needs, which is probably part of RPG Maker's RTP (Run Time Package). RPG Player can't include RTPs, because they're copyrighted, but you can add your own copy in Settings, under RTPs, then restart the game."
         : missingFile
           ? "It couldn't find a file it needs, as it would on a PC."
           : 'It ran into an error in its scripts, as it would on a PC.',

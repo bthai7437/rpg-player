@@ -52,10 +52,15 @@ function newNode(): Node {
 /**
  * Builds the contents of index.json for a game whose files are `paths`
  * (relative to the game folder, "/" separators, original letter case).
+ * `fallback` (an RTP's files) only fills in names the game doesn't have, in
+ * any of their extensions, so the game's own files always win.
  */
-export function buildIndexJson(paths: readonly string[], date: Date = new Date()): string {
+export function buildIndexJson(paths: readonly string[], date: Date = new Date(), fallback: readonly string[] = []): string {
   const root = newNode();
-  for (const path of paths) {
+  /** Names set by the game's own files, per folder (fallback files never replace them). */
+  const own = new WeakMap<Node, Set<string>>();
+  const all = fallback.length ? [...paths.map((p) => [p, false] as const), ...fallback.map((p) => [p, true] as const)] : paths.map((p) => [p, false] as const);
+  for (const [path, isFallback] of all) {
     const parts = path.split('/').filter((p) => p !== '');
     if (parts.length === 0) continue;
     let node = root;
@@ -87,8 +92,14 @@ export function buildIndexJson(paths: readonly string[], date: Date = new Date()
     if (key === '_dirname') continue;
     const existing = node[key];
     if (typeof existing === 'object') continue;
+    if (isFallback && own.get(node)?.has(key)) continue;
     if (typeof existing === 'string' && rank(existing) <= rank(name)) continue;
     node[key] = name;
+    if (!isFallback) {
+      let set = own.get(node);
+      if (!set) own.set(node, (set = new Set()));
+      set.add(key);
+    }
   }
 
   const day = date.toISOString().slice(0, 10);

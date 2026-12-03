@@ -2,6 +2,7 @@
 import type { ImportErrorCode, ImportMessage, ImportPhase, ImportResult } from '../import/protocol';
 import { deleteGameRecords, deleteMeta, getManifest, listGames, putGame } from '../shared/db';
 import { removeGameFiles, storedGameIds } from '../shared/opfs';
+import { listRtps } from '../shared/rtp';
 import type { Engine, GameRecord } from '../shared/types';
 import { makeCover } from './covers';
 import { importPcSaves } from './saves';
@@ -45,6 +46,19 @@ const LOCK_PREFIX = 'rpgp-import-';
 const STALL_SECONDS = 90;
 
 export function importGame(file: File, onProgress: (p: ImportProgress) => void): RunningImport {
+  return runImport(file, onProgress, {}, (gameId, result) => finish(gameId, file, result));
+}
+
+/**
+ * Runs the import worker into a new folder. `finish` runs once the files are in;
+ * the folder is removed again if it fails. `rtp` imports an RTP instead of a game.
+ */
+export function runImport<T>(
+  file: File,
+  onProgress: (p: ImportProgress) => void,
+  opts: { rtp?: boolean },
+  finishFn: (gameId: string, result: ImportResult) => Promise<T>,
+): { done: Promise<T>; cancel(): void } {
   const gameId = newGameId();
   const worker = new Worker(new URL('../import/worker.ts', import.meta.url), { type: 'module', name: 'import' });
   let settled = false;
@@ -52,7 +66,7 @@ export function importGame(file: File, onProgress: (p: ImportProgress) => void):
   let idleTicks = 0;
   let watchdog: ReturnType<typeof setInterval> | undefined;
 
-  const done = new Promise<ImportOutcome>((resolve, reject) => {
+  const done = new Promise<T>((resolve, reject) => {
     rejectFn = reject;
     const fail = async (err: ImportFailure) => {
       if (settled) return;
@@ -79,7 +93,7 @@ export function importGame(file: File, onProgress: (p: ImportProgress) => void):
         clearInterval(watchdog);
         worker.terminate();
         try {
-          const outcome = await finish(gameId, file, m.result);
+          const outcome = await finishFn(gameId, m.result);
           settled = true;
           resolve(outcome);
         } catch (err) {
@@ -96,7 +110,7 @@ export function importGame(file: File, onProgress: (p: ImportProgress) => void):
   void done.catch(() => {}).finally(() => clearInterval(watchdog));
   // Marks this game's folder as in use, so another tab's cleanup leaves it alone.
   void navigator.locks?.request(LOCK_PREFIX + gameId, () => done.catch(() => {})).catch(() => {});
-  worker.postMessage({ type: 'start', file, gameId });
+  worker.postMessage({ type: 'start', file, gameId, rtp: opts.rtp });
   return {
     done,
     cancel() {
@@ -123,6 +137,8 @@ export async function sweepUnfinishedImports(): Promise<number> {
   const stored = await storedGameIds();
   if (stored.length === 0) return 0;
   const known = new Set((await listGames()).map((g) => g.id));
+  // 2000/2003 RTPs keep their files in a game-like folder.
+  for (const r of await listRtps()) if (r.storeId) known.add(r.storeId);
   const state = await navigator.locks.query();
   const busy = new Set(
     [...(state.held ?? []), ...(state.pending ?? [])]

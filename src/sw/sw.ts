@@ -11,6 +11,7 @@ import { contentType } from '../shared/mime';
 import { GameFileReader } from '../shared/opfs';
 import { audioAlternative, decodeUrlPath, lookupKey } from '../shared/paths';
 import { choosePreload } from '../shared/preload';
+import { listRtps, rm2kRtpOrder } from '../shared/rtp';
 import type { GameManifest, GameRecord } from '../shared/types';
 import { easyRpgRoute } from '../runtime/easyrpg/route';
 import { rgssRoute, serveRgssOffline } from '../runtime/rgss/sw-route';
@@ -62,6 +63,8 @@ self.addEventListener('message', (event) => {
     void self.skipWaiting();
   } else if (data?.type === 'forget-game' && typeof data.gameId === 'string') {
     loaded.delete(data.gameId);
+  } else if (data?.type === 'forget-rtps') {
+    rtpLayers = null;
   } else if (data?.type === 'version') {
     event.ports[0]?.postMessage({ version: __VERSION__, relay: relayMode });
   }
@@ -193,9 +196,12 @@ async function serveGame(req: Request, url: URL): Promise<Response> {
 
   let rel = decodeUrlPath(rest.slice(1));
   if (rel === null) return textResponse(400, 'Bad path');
+  let rtp: Rm2kRtp | null = null;
   if (game.record.engine === 'rm2k') {
-    // 2000/2003: the player page and file index are made here; files come from games/default/.
-    const routed = easyRpgRoute(rel, game.record, game.manifest, `/play/${gameId}${BOOT_SCRIPT}`);
+    // 2000/2003: the player page and file index are made here; files come from games/default/,
+    // and from the RTPs the player added for anything the game doesn't have itself.
+    rtp = await rm2kRtpFor(game);
+    const routed = easyRpgRoute(rel, game.record, game.manifest, `/play/${gameId}${BOOT_SCRIPT}`, rtp.paths);
     if (typeof routed !== 'string') return routed;
     rel = routed;
   }
@@ -205,6 +211,10 @@ async function serveGame(req: Request, url: URL): Promise<Response> {
   if (idx === undefined) {
     const alt = audioAlternative(rel);
     if (alt) idx = game.index.get(lookupKey(alt));
+  }
+  if (idx === undefined && rtp) {
+    const hit = rtp.find(rel);
+    if (hit) return fileResponse(req, await readStored(hit.layer.reader, hit.layer.storeId, hit.index), contentType(hit.layer.manifest.paths[hit.index]));
   }
   if (idx === undefined) {
     void reportMissing(gameId, rel);
@@ -326,10 +336,15 @@ function textResponse(status: number, text: string): Response {
 
 let relayMode = false;
 
-async function readGameFile(game: LoadedGame, index: number): Promise<Blob> {
+function readGameFile(game: LoadedGame, index: number): Promise<Blob> {
+  return readStored(game.reader, game.record.id, index);
+}
+
+/** A stored file of a game (or of a 2000/2003 RTP, kept the same way). */
+async function readStored(reader: GameFileReader, storeId: string, index: number): Promise<Blob> {
   if (!relayMode) {
     try {
-      return await game.reader.read(index);
+      return await reader.read(index);
     } catch (e) {
       const name = (e as DOMException)?.name;
       if (name !== 'NotSupportedError' && name !== 'SecurityError' && name !== 'TypeError' && name !== 'InvalidStateError') throw e;
@@ -338,7 +353,7 @@ async function readGameFile(game: LoadedGame, index: number): Promise<Blob> {
       if (name === 'NotSupportedError' || name === 'SecurityError' || !(await storageWorksHere())) relayMode = true;
     }
   }
-  return relayRead(game.record.id, index);
+  return relayRead(storeId, index);
 }
 
 /** Whether private storage (OPFS) can be opened from this service worker at all. */
@@ -374,6 +389,73 @@ async function relayRead(gameId: string, index: number): Promise<Blob> {
   });
   client.postMessage({ type: 'opfs-read', gameId, index }, [channel.port2]);
   return reply;
+}
+
+// ---------------------------------------------------------------------------
+// 2000/2003 RTPs the player added in Settings (see shared/rtp.ts)
+
+interface RtpLayer {
+  kind: '2000' | '2003';
+  storeId: string;
+  manifest: GameManifest;
+  index: Map<string, number>;
+  reader: GameFileReader;
+}
+
+interface Rm2kRtp {
+  /** Their files, best RTP first (the same array while nothing changes, so the game's index is kept). */
+  paths: readonly string[];
+  find(rel: string): { layer: RtpLayer; index: number } | null;
+}
+
+let rtpLayers: Promise<RtpLayer[]> | null = null;
+const rtpViews = new Map<string, { layers: RtpLayer[]; view: Rm2kRtp }>();
+
+function loadRtpLayers(): Promise<RtpLayer[]> {
+  if (!rtpLayers) {
+    const p = (async () => {
+      const layers: RtpLayer[] = [];
+      for (const r of await listRtps()) {
+        if ((r.kind !== '2000' && r.kind !== '2003') || !r.storeId) continue;
+        const manifest = await getManifest(r.storeId);
+        if (!manifest) continue;
+        const index = new Map<string, number>();
+        manifest.paths.forEach((path, i) => {
+          const key = lookupKey(path);
+          if (!index.has(key)) index.set(key, i);
+        });
+        layers.push({ kind: r.kind, storeId: r.storeId, manifest, index, reader: new GameFileReader(r.storeId) });
+      }
+      return layers;
+    })();
+    p.catch(() => {
+      if (rtpLayers === p) rtpLayers = null;
+    });
+    rtpLayers = p;
+  }
+  return rtpLayers;
+}
+
+async function rm2kRtpFor(game: LoadedGame): Promise<Rm2kRtp> {
+  const all = await loadRtpLayers().catch(() => [] as RtpLayer[]);
+  const order = rm2kRtpOrder(game.manifest.paths, game.record.easyrpg?.engine);
+  const layers = order.flatMap((k) => all.filter((l) => l.kind === k));
+  const key = order.join(',');
+  const cached = rtpViews.get(key);
+  if (cached && cached.layers.length === layers.length && cached.layers.every((l, i) => l === layers[i])) return cached.view;
+  const view: Rm2kRtp = {
+    paths: layers.flatMap((l) => l.manifest.paths),
+    find(rel) {
+      const alt = audioAlternative(rel);
+      for (const layer of layers) {
+        const i = layer.index.get(lookupKey(rel)) ?? (alt ? layer.index.get(lookupKey(alt)) : undefined);
+        if (i !== undefined) return { layer, index: i };
+      }
+      return null;
+    },
+  };
+  rtpViews.set(key, { layers, view });
+  return view;
 }
 
 async function reportMissing(gameId: string, path: string): Promise<void> {

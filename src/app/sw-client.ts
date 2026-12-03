@@ -126,3 +126,8 @@ export async function workerInfo(): Promise<{ version: string; relay: boolean } 
     sw.postMessage({ type: 'version' }, [ch.port2]);
   });
 }
+
+/** Tells the service worker that the RTPs changed (one was added or removed). */
+export function forgetRtpsInWorker(): void {
+  navigator.serviceWorker?.controller?.postMessage({ type: 'forget-rtps' });
+}
