@@ -8,15 +8,38 @@ import type { Engine } from '../shared/types';
  */
 export const GAME_BACKUP_DIR = '_rpg-player-backup';
 
+/** One file of a game folder, with its path inside the folder (folder name first, like in a zip). */
+export interface FolderFile {
+  path: string;
+  file: File;
+}
+
+/**
+ * An unzipped game folder. Either its files are listed already (folder picker
+ * of the file input, or a dropped folder), or the worker walks `dir` itself.
+ */
+export interface FolderSource {
+  kind: 'folder';
+  /** The folder's name, shown while adding and used as a last-resort title. */
+  name: string;
+  files?: FolderFile[];
+  dir?: FileSystemDirectoryHandle;
+}
+
+/** What a game is added from: an archive file, or a folder. Both have a `name`. */
+export type ImportSource = File | FolderSource;
+
+export const isFolderSource = (s: ImportSource): s is FolderSource => !(s instanceof Blob) && (s as FolderSource).kind === 'folder';
+
 export interface ImportRequest {
   type: 'start';
-  file: File;
+  file: ImportSource;
   gameId: string;
   /** The archive is an RTP (Settings), not a game. */
   rtp?: boolean;
 }
 
-/** reading: the archive's list of files; unpacking: 7-Zip at work (rar, 7z…); copying: files into storage. */
+/** reading: the archive's list of files (or the folder's: `done` counts files found); unpacking: 7-Zip at work (rar, 7z…); copying: files into storage. */
 export type ImportPhase = 'reading' | 'unpacking' | 'copying' | 'finishing';
 
 export type PcSave =

@@ -18,7 +18,7 @@ import { pickTitle as pickRm2kTitle, saveFileName as rm2kSaveName } from '../run
 import { pickTitle as pickRgssTitle, rgssSaveFileName } from '../runtime/rgss/game-ini';
 import { detectRtp, isRm2kRtp, listRtps, RTP_LABELS, type RtpKind } from '../shared/rtp';
 import { makeFilterContext, pcSaveKind, shouldSkip, type PcSaveKind } from './filter';
-import { GAME_BACKUP_DIR, type ImportErrorCode, type ImportMessage, type ImportPhase, type ImportRequest, type ImportResult, type PcSave, type SystemInfo } from './protocol';
+import { GAME_BACKUP_DIR, isFolderSource, type FolderFile, type FolderSource, type ImportErrorCode, type ImportMessage, type ImportPhase, type ImportRequest, type ImportResult, type PcSave, type SystemInfo } from './protocol';
 import { extractArchive, listArchive, SevenZipError, type ArchiveInput, type ExtractTarget, type SevenZipLoader } from './sevenzip';
 import { MAX_ENTRIES, sniffArchiveType, ZipError, ZipReader, type ZipEntry } from './zip';
 
@@ -92,6 +92,7 @@ function archiveErrorText(err: SevenZipError): string {
 async function run({ file, gameId, rtp }: ImportRequest): Promise<void> {
   const mode: PlanMode = rtp ? 'rtp' : 'game';
   post({ type: 'progress', phase: 'reading', done: 0, total: 1 });
+  if (isFolderSource(file)) return importFolder(file, gameId, mode);
   const kind = sniffArchiveType(new Uint8Array(await file.slice(0, 8).arrayBuffer()));
   if (kind !== 'rar' && kind !== '7z') {
     const zip = new ZipReader(file);
@@ -149,8 +150,11 @@ interface Plan<T> {
 /** What the archive should hold: a game, or an RTP for Settings. */
 type PlanMode = 'game' | 'rtp';
 
+/** What was picked, as messages name it. */
+type SourceWord = 'zip' | 'archive' | 'folder';
+
 /** Finds the game in an archive's file list and picks its files. `what` names the archive in messages. */
-function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: PlanMode = 'game'): Plan<T> {
+function planImport<T>(files: PlanItem<T>[], what: SourceWord, mode: PlanMode = 'game'): Plan<T> {
   if (mode === 'rtp') return planRtp(files, what);
   const det = detectEngine(files.map((f) => f.path));
   if (det.engine === 'unknown') {
@@ -222,7 +226,7 @@ function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: Plan
   if (keep.some((f) => f.encrypted)) {
     throw new ImportError(
       'encrypted',
-      what === 'zip'
+      what !== 'archive'
         ? 'This zip is password-protected. Unzip it on a computer and zip it again without a password.'
         : 'This archive is password-protected. Extract it on a computer with its password, then zip the game folder and add the zip.',
     );
@@ -231,7 +235,7 @@ function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: Plan
 }
 
 /** An RTP's files: those in its asset folders, whichever RTP it is. */
-function planRtp<T>(files: PlanItem<T>[], what: 'zip' | 'archive'): Plan<T> {
+function planRtp<T>(files: PlanItem<T>[], what: SourceWord): Plan<T> {
   const found = detectRtp(files.map((f) => f.path));
   if ('error' in found) {
     if (found.error === 'is-game') {
@@ -565,6 +569,128 @@ async function openPackFile(dir: FileSystemDirectoryHandle): Promise<FileSystemS
   return h;
 }
 
+// --- Unzipped folders ---
+
+/** Reads a folder's file list: the one given, or by walking the folder. Reports how many files it has found. */
+async function listFolder(src: FolderSource): Promise<FolderFile[]> {
+  const tooMany = () =>
+    new ImportError('damaged', `This folder has more than ${MAX_ENTRIES.toLocaleString()} files in it, more than any game. Pick the game's own folder.`);
+  if (src.files) {
+    if (src.files.length > MAX_ENTRIES) throw tooMany();
+    return src.files;
+  }
+  if (!src.dir) return [];
+  const out: FolderFile[] = [];
+  const found = reporter('reading', 0);
+  const walk = async (dir: FileSystemDirectoryHandle, prefix: string): Promise<void> => {
+    const entries = (dir as unknown as { values(): AsyncIterable<FileSystemHandle> }).values();
+    for await (const handle of entries) {
+      const path = prefix + handle.name;
+      if (handle.kind === 'directory') {
+        await walk(handle as FileSystemDirectoryHandle, path + '/');
+      } else {
+        if (out.length >= MAX_ENTRIES) throw tooMany();
+        out.push({ path, file: await (handle as FileSystemFileHandle).getFile() });
+        found.add(1);
+      }
+    }
+  };
+  await walk(src.dir, src.name + '/');
+  found.flush();
+  return out;
+}
+
+/** A file in the folder that can no longer be read: moved, deleted or changed after it was picked. */
+class UnreadableFile extends Error {}
+
+/** The contents of a picked file, a piece at a time. Read errors become UnreadableFile (Chrome reports them as a "network error"). */
+async function* fileChunks(file: File): AsyncGenerator<Uint8Array> {
+  let reader: ReadableStreamDefaultReader<Uint8Array>;
+  try {
+    reader = file.stream().getReader();
+  } catch (e) {
+    throw new UnreadableFile(String(e));
+  }
+  try {
+    for (;;) {
+      let part: ReadableStreamReadResult<Uint8Array>;
+      try {
+        part = await reader.read();
+      } catch (e) {
+        throw new UnreadableFile(String(e));
+      }
+      if (part.done) return;
+      yield part.value;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function importFolder(src: FolderSource, gameId: string, mode: PlanMode): Promise<void> {
+  const listed = await listFolder(src);
+  const items = listed.flatMap((f) => {
+    const path = normalizeRelPath(f.path);
+    return path ? [{ item: f.file, path, size: f.file.size, encrypted: false }] : [];
+  });
+  const plan = planImport(items, 'folder', mode);
+  const { keep, saveFiles, warnings, totalBytes } = plan;
+  await checkSpace(totalBytes);
+  const folder = await openGameFolder(gameId);
+
+  const meta = new Map<string, Uint8Array>();
+  const progress = reporter('copying', totalBytes);
+  post({ type: 'progress', phase: 'copying', done: 0, total: totalBytes });
+  const missing: string[] = [];
+  let next = 0;
+  const lane = async () => {
+    const st: LaneState = { index: -1, file: '', stage: 'idle' };
+    for (;;) {
+      const i = next++;
+      if (i >= keep.length) return;
+      const f = keep[i];
+      st.index = i;
+      st.file = f.rel;
+      const metaKey = f.rel.toLowerCase();
+      const collect = META_FILES.has(metaKey) && f.size <= META_MAX_BYTES ? ([] as Uint8Array[]) : undefined;
+      const dir = await folder.shard(i);
+      try {
+        await writeFile(dir, String(i), fileChunks(f.item), (bytes) => progress.add(bytes, f.rel), collect, st);
+      } catch (err) {
+        if (err instanceof UnreadableFile) {
+          missing.push(f.rel);
+          continue;
+        }
+        throw err;
+      }
+      if (collect) meta.set(metaKey, concat(collect));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(LANES, keep.length) }, () => lane()));
+  progress.flush();
+  if (missing.length) {
+    warnings.push(`${missing.length === 1 ? '1 file' : `${missing.length} files`} could not be read from the folder and may be missing in the game: ${listSome(missing)}`);
+  }
+
+  const saves: SaveData[] = [];
+  for (const s of saveFiles) {
+    try {
+      saves.push({ kind: s.kind, rel: s.rel, data: new Uint8Array(await s.item.arrayBuffer()) });
+    } catch {
+      warnings.push(`Could not read the PC save ${s.rel}.`);
+    }
+  }
+  const backup = new Map<string, Uint8Array>();
+  for (const b of plan.backupFiles) {
+    try {
+      backup.set(b.rel, new Uint8Array(await b.item.arrayBuffer()));
+    } catch {
+      throw new ImportError('damaged', 'The saves in this backup could not be read.');
+    }
+  }
+  await finishImport(src, gameId, plan, meta, saves, 'utf-8', backup);
+}
+
 // --- The end of both ---
 
 interface SaveData {
@@ -574,7 +700,7 @@ interface SaveData {
 }
 
 async function finishImport<T>(
-  file: File,
+  file: { name: string },
   gameId: string,
   plan: Plan<T>,
   meta: Map<string, Uint8Array>,
