@@ -44,6 +44,9 @@ const META_FILES = new Set(['data/system.json', 'js/rpg_core.js', 'js/rmmz_core.
 /** Files read into memory whole (game info, PC saves) must be smaller than these. */
 const META_MAX_BYTES = 16 * 1024 * 1024;
 const SAVE_MAX_BYTES = 32 * 1024 * 1024;
+/** Most PC saves taken from one archive, and their size together (they are held in memory). */
+const SAVES_MAX_COUNT = 500;
+const SAVES_MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 
 const LANES = 4;
 const CHUNK = 1024 * 1024;
@@ -175,11 +178,18 @@ function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: Plan
   const saveFiles: Array<Planned<T> & { kind: PcSaveKind }> = [];
   const seen = new Set<string>();
   let duplicates = 0;
+  // PC saves are held in memory on their way in, so there is a limit to how many come along.
+  let saveBytes = 0;
+  let savesSkipped = 0;
   for (const f of inRoot) {
     const kind = pcSaveKind(f.rel);
     if (kind) {
       if (f.size > SAVE_MAX_BYTES) warnings.push(`Skipped the PC save ${f.rel}: it is too big to be a save file.`);
-      else saveFiles.push({ ...f, kind });
+      else if (saveFiles.length >= SAVES_MAX_COUNT || saveBytes + f.size > SAVES_MAX_TOTAL_BYTES) savesSkipped++;
+      else {
+        saveBytes += f.size;
+        saveFiles.push({ ...f, kind });
+      }
       continue;
     }
     if (shouldSkip(f.rel, ctx)) continue;
@@ -191,6 +201,7 @@ function planImport<T>(files: PlanItem<T>[], what: 'zip' | 'archive', mode: Plan
     seen.add(key);
     keep.push(f);
   }
+  if (savesSkipped > 0) warnings.push(`${savesSkipped} PC saves were left out: the archive holds more saves than can be brought in at once.`);
   if (duplicates > 0) warnings.push(`${duplicates} files had the same name as another file (ignoring letter case) and were skipped.`);
   if (keep.some((f) => f.encrypted)) {
     throw new ImportError(

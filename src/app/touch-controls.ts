@@ -58,6 +58,7 @@ const HINT = 'Drag a control to move it. Tap one to change its size or what it d
 
 interface Controller {
   edit(): void;
+  editing(): boolean;
   dispose(): void;
 }
 const controllers = new WeakMap<HTMLElement, Controller>();
@@ -65,6 +66,11 @@ const controllers = new WeakMap<HTMLElement, Controller>();
 /** Opens "Adjust touch controls" for controls made by createTouchControls (they must be on the page). */
 export function editTouchControls(el: HTMLElement): void {
   controllers.get(el)?.edit();
+}
+
+/** True while "Adjust touch controls" is open for these controls. */
+export function isEditingTouchControls(el: HTMLElement): boolean {
+  return controllers.get(el)?.editing() ?? false;
 }
 
 /** Stops the controls from following screen size changes; call when removing them. */
@@ -532,6 +538,7 @@ export function createTouchControls(api: () => ShimApi | undefined, options: Tou
   resized.observe(root);
   controllers.set(root, {
     edit,
+    editing: () => !!editor,
     dispose: () => {
       resized.disconnect();
       releaseAll();

@@ -12,8 +12,6 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props |
         el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
       } else if (k === 'class') {
         el.className = String(v);
-      } else if (k === 'html') {
-        el.innerHTML = String(v);
       } else if (k in el && typeof v !== 'string') {
         (el as unknown as Record<string, unknown>)[k] = v;
       } else {

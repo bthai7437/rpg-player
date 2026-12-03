@@ -3,8 +3,8 @@
 // The first time on a computer, sign in to Cloudflare with: npx wrangler login
 //
 // It publishes only what is committed and pushed to GitHub, so the public site
-// always matches the public source code (the GNU GPL asks for that). It builds
-// the app first, then uploads dist/ with Cloudflare's wrangler tool.
+// always matches the public source code (the GNU GPL asks for that). It runs
+// the checks and tests, builds the app, then uploads dist/ with Cloudflare's wrangler tool.
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 
@@ -37,6 +37,11 @@ const head = git('rev-parse', 'HEAD');
 const pushed = spawnSync('git', ['merge-base', '--is-ancestor', 'HEAD', `origin/${BRANCH}`], { cwd: root }).status === 0;
 if (!pushed) stop(`commit ${head.slice(0, 7)} is not on GitHub yet. Push it first (git push).`);
 
+// Nothing goes out that doesn't pass the checks ("npm run deploy -- --skip-checks" leaves them out).
+if (!process.argv.includes('--skip-checks')) {
+  run(process.execPath, [npmCli, 'run', 'typecheck']);
+  run(process.execPath, [npmCli, 'test']);
+}
 run(process.execPath, [npmCli, 'run', 'build']);
 run(process.execPath, [
   path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js'),

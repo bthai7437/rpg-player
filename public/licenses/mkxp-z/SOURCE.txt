@@ -34,8 +34,9 @@ src/runtime/rgss/vendor/) and drives them from src/runtime/rgss/ (the game
 page, game archive, RTP, saves and controls).
 
 RPG Maker RTPs (Run Time Packages) are not included. They belong to
-Kadokawa/Enterbrain; RPG Player takes them from the RTP installed on the PC
-that runs the home server (see server/rgss.mjs).
+Kadokawa/Enterbrain; the player adds their own copy in the app's Settings, or
+RPG Player takes it from the RTP installed on the PC that runs the home server
+(see server/rgss.mjs).
 
 To update: download the new mkxp-z_libretro.js and mkxp-z_libretro.wasm from
 the test site (or build them from the repository above), replace both files,

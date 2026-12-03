@@ -354,10 +354,40 @@ describe('keeping the save folder and the app in step', () => {
     expect(save1.area).toBe('fs');
     expect([...(save1.entry!.v as Uint8Array)]).toEqual([3, 2, 1]);
 
+    // A deleted save is removed from the store once it has been missing twice in a row.
     files.delete(`${dir}/Save2.rvdata2`);
+    expect(await sync.sync()).toBe(0);
     expect(await sync.sync()).toBe(1);
     expect(lastChanges()).toEqual([{ area: 'fs', key: '/game/Save2.rvdata2', entry: null }]);
     expect(await sync.sync()).toBe(0);
+  });
+
+  it("keeps the stored saves when the save folder can't be read", async () => {
+    const { fs } = fakeFs();
+    vi.mocked(getSaves).mockResolvedValue([stored('/game/Save1.rvdata2', new Uint8Array([1, 2, 3]))]);
+    const sync = new SaveSync(fs, 'g1', dir);
+    await sync.fill();
+    const readdir = fs.readdir;
+    fs.readdir = () => {
+      throw new Error('busy');
+    };
+    for (let i = 0; i < 3; i++) expect(await sync.sync()).toBe(0);
+    expect(applySaveChanges).not.toHaveBeenCalled();
+    fs.readdir = readdir;
+    expect(await sync.sync()).toBe(0);
+  });
+
+  it("keeps the stored copy of a save that couldn't be moved to the engine's folder", async () => {
+    const { fs } = fakeFs();
+    vi.mocked(getSaves).mockResolvedValue([stored('/game/Save1.rvdata2', new Uint8Array([1, 2, 3]))]);
+    const sync = new SaveSync(fs, 'g1', dir);
+    await sync.fill();
+    fs.rename = () => {
+      throw new Error('no');
+    };
+    sync.moveTo('/rgss/saves/mkxp-z/Saves/Other-');
+    for (let i = 0; i < 3; i++) await sync.sync();
+    expect(applySaveChanges).not.toHaveBeenCalled();
   });
 
   it('does not reread old files that kept their size and time', async () => {

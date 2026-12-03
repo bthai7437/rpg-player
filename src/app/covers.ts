@@ -148,11 +148,32 @@ async function readBytes(blob: Blob): Promise<ArrayBuffer | null> {
   }
 }
 
+/** Most pixels a cover picture may have (title screens are under one megapixel; this is 4096 x 4096). */
+export const COVER_MAX_PIXELS = 4096 * 4096;
+
+/**
+ * The size a PNG says it has, from its first bytes, or null when they aren't a
+ * PNG's. Read before decoding: a file of a few kilobytes can claim a size that
+ * takes gigabytes of memory to decode, which closes the app.
+ */
+export function pngSize(head: Uint8Array): { width: number; height: number } | null {
+  const SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (head.length < 24 || !SIG.every((b, i) => head[i] === b)) return null;
+  const v = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  return { width: v.getUint32(16), height: v.getUint32(20) };
+}
+
+async function tooBigToDecode(blob: Blob): Promise<boolean> {
+  const size = pngSize(new Uint8Array(await blob.slice(0, 24).arrayBuffer()));
+  return !!size && size.width * size.height > COVER_MAX_PIXELS;
+}
+
 async function render(layers: Array<Blob | null>, maxWidth: number): Promise<Blob> {
   const bitmaps: ImageBitmap[] = [];
   for (const b of layers) {
     if (!b) continue;
     try {
+      if (await tooBigToDecode(b)) throw new Error('The picture is too big for a cover.');
       bitmaps.push(await createImageBitmap(b));
     } catch (e) {
       if (bitmaps.length === 0) throw e; // the background must decode

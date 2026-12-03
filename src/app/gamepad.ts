@@ -10,7 +10,7 @@
 import { KEYBOARD_KEYS } from '../runtime/keys';
 import type { ShimApi } from '../runtime/mvmz';
 import { getMeta, putMeta } from '../shared/db';
-import { alertDialog } from './dialogs';
+import { alertDialog, anyModalOpen } from './dialogs';
 import { h } from './dom';
 import {
   DEFAULT_PAD_MAP,
@@ -21,6 +21,7 @@ import {
   padChoices,
   padDoesName,
   pressedButtons,
+  usablePads,
   type GamepadMap,
   type PadDoes,
 } from './gamepad-map';
@@ -78,9 +79,13 @@ export function startGamepads(api: () => ShimApi | undefined, options: GamepadOp
     sent.clear();
   };
 
+  /** Which controllers are in use, and whose stick has been seen at rest (see usablePads). */
+  const inUse = new Set<number>();
+  const rested = new Set<number>();
+
   const tick = () => {
     frame = requestAnimationFrame(tick);
-    const pads = [...read()].filter((p): p is Gamepad => !!p && p.connected !== false);
+    const pads = usablePads(read(), inUse, rested);
     const now = pads.length > 0;
     if (now !== connected) {
       connected = now;
@@ -88,7 +93,9 @@ export function startGamepads(api: () => ShimApi | undefined, options: GamepadOp
       options.onConnected?.(now);
     }
     if (!now) return;
-    const held = api()?.started() ? heldFrom(pads, current) : new Set<Exclude<Does, 'pad'>>();
+    // Nothing reaches the game while a menu or dialog is open over it: the press
+    // that finds a button in "Controller buttons" must not also press it in the game.
+    const held = api()?.started() && !anyModalOpen() ? heldFrom(pads, current) : new Set<Exclude<Does, 'pad'>>();
     for (const d of [...sent]) {
       if (!held.has(d)) {
         sent.delete(d);

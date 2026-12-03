@@ -92,15 +92,27 @@ function needsPcOnce(what: string): PageError {
 async function ensureCore(store: StoreWorker, task: TaskFn): Promise<{ js: File; wasm: File }> {
   const dir = [...OPFS.coreDir, CORE_VERSION];
   const note = [...dir, 'core.json'];
+  // Checked against the built-in checksums on every start, not only after the
+  // download: games share this storage, so a game could have swapped the files.
+  // The copies checked are the ones handed to the engine, so a swap after the
+  // check changes nothing.
   const read = async () => {
     if (!(await storedJson(note))) return null;
     const [js, wasm] = await Promise.all([storedFile([...dir, CORE_FILES.js.name]), storedFile([...dir, CORE_FILES.wasm.name])]);
-    return js?.size === CORE_FILES.js.size && wasm?.size === CORE_FILES.wasm.size ? { js, wasm } : null;
+    if (js?.size !== CORE_FILES.js.size || wasm?.size !== CORE_FILES.wasm.size) return null;
+    const [jsBytes, wasmBytes] = await Promise.all([js.arrayBuffer(), wasm.arrayBuffer()]);
+    const [jsSum, wasmSum] = await Promise.all([sha256Hex(jsBytes), sha256Hex(wasmBytes)]);
+    if (jsSum !== CORE_FILES.js.sha256 || wasmSum !== CORE_FILES.wasm.sha256) return null;
+    return {
+      js: new File([jsBytes], CORE_FILES.js.name, { type: 'text/javascript' }),
+      wasm: new File([wasmBytes], CORE_FILES.wasm.name, { type: 'application/wasm' }),
+    };
   };
   const have = await read();
   if (have) return have;
+  // Everything stored goes, this version's folder too: it is missing, incomplete or was changed.
   for (const old of await storedFolders(OPFS.coreDir)) {
-    if (old !== CORE_VERSION) await store.run({ op: 'remove', path: [...OPFS.coreDir, old] });
+    await store.run({ op: 'remove', path: [...OPFS.coreDir, old] });
   }
   const t = task('Downloading the game engine (first time only)', CORE_FILES.js.size + CORE_FILES.wasm.size, true);
   try {
@@ -126,6 +138,11 @@ async function ensureCore(store: StoreWorker, task: TaskFn): Promise<{ js: File;
   const got = await read();
   if (!got) throw new PageError('The game engine could not be kept on this device.');
   return got;
+}
+
+async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return [...sum].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 interface ArchiveInfo {

@@ -24,8 +24,15 @@ export async function sha256Hex(data: ArrayBuffer | Uint8Array): Promise<string>
 /**
  * Content Security Policy for everything under /play/ (the games). Games may
  * run their own scripts (inline and eval included) and load anything from this
- * site, but can't send data to, or load code from, other sites, can't be
- * framed by other sites, and can't submit forms anywhere.
+ * site, but can't load code from other sites, can't be framed by other sites,
+ * can't submit forms anywhere, and can't make requests to other sites (fetch,
+ * XHR, WebSocket, beacons, images, media).
+ *
+ * This makes carrying data out hard, not impossible. No policy can stop a page
+ * from navigating to another site with data in the address, and games share
+ * the app's address, so a determined game can reach the app's window to do
+ * it. The game frame's sandbox (src/app/player.ts) blocks the direct routes;
+ * the app's "only add games you trust" warning covers the rest.
  */
 export const GAME_CSP = [
   "default-src 'self' data: blob: 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'",

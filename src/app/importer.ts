@@ -62,6 +62,9 @@ export function runImport<T>(
   const gameId = newGameId();
   const worker = new Worker(new URL('../import/worker.ts', import.meta.url), { type: 'module', name: 'import' });
   let settled = false;
+  /** The files are in and `finishFn` is running. */
+  let finishing = false;
+  let cancelAfterFinish = false;
   let rejectFn: (e: unknown) => void = () => {};
   let idleTicks = 0;
   let watchdog: ReturnType<typeof setInterval> | undefined;
@@ -92,8 +95,16 @@ export function runImport<T>(
       } else if (m.type === 'done') {
         clearInterval(watchdog);
         worker.terminate();
+        finishing = true;
         try {
           const outcome = await finishFn(gameId, m.result);
+          if (cancelAfterFinish) {
+            // Cancelled during the last step: take out what that step just added.
+            settled = true;
+            await cleanup(gameId);
+            rejectFn(new ImportFailure('cancelled', 'Import cancelled.'));
+            return;
+          }
           settled = true;
           resolve(outcome);
         } catch (err) {
@@ -115,6 +126,14 @@ export function runImport<T>(
     done,
     cancel() {
       if (settled) return;
+      if (finishing) {
+        // The files are in and the last step is writing the library entry. Removing
+        // them under it would leave an entry with no files, so a game is removed
+        // once that step ends. An RTP's last step replaces the one before it and
+        // can't be taken back: it completes.
+        if (!opts.rtp) cancelAfterFinish = true;
+        return;
+      }
       settled = true;
       worker.terminate();
       void cleanup(gameId);
