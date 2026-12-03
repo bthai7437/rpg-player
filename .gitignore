@@ -1,0 +1,16 @@
+node_modules/
+dist/
+# Local test games copied from the PC (never commit games)
+test-games/
+# Certificates and private keys for the home HTTPS server
+certs/
+*.log
+.DS_Store
+Thumbs.db
+# RTPs for the home server (copyrighted: never commit or deploy them)
+rtp/
+# Notes and tools from the early XP/VX/VX Ace test (local only: personal notes, screenshots of other people's games)
+docs/xp-vx-spike/
+tools/mkxp-test/
+# Cloudflare wrangler's local files
+.wrangler/

@@ -1,0 +1,357 @@
+/** The library: the list of games, and adding new ones. */
+import { encodingLabel, TEXT_ENCODINGS } from '../runtime/easyrpg/game-info';
+import { getRgssGameReady } from '../runtime/rgss/prepare';
+import { getSaves, listGames, putGame } from '../shared/db';
+import { ENGINE_LABELS, isRgss, type GameRecord } from '../shared/types';
+import { actionSheet, alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
+import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
+import { deleteGame, ImportFailure, importGame, type ImportProgress } from './importer';
+import { navigate } from './router';
+import { exportSaves, RestoreError, restoreSaves, shareOrDownload } from './saves';
+import { forgetGameInWorker } from './sw-client';
+
+const ENGINE_SHORT: Record<string, string> = { mv: 'MV', mz: 'MZ', rm2k: '2000/2003', xp: 'XP', vx: 'VX', vxace: 'VX Ace' };
+
+let busy = false;
+
+/**
+ * What the Add game picker offers. iPhone greys out files that match none of
+ * these, so both extensions and the types iOS gives rar and 7z files are listed.
+ */
+const GAME_ARCHIVES = [
+  '.zip',
+  '.rar',
+  '.7z',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/vnd.rar',
+  'application/x-rar-compressed',
+  'application/x-rar',
+  'application/x-7z-compressed',
+].join(',');
+
+/**
+ * iPhones grey out files of a type they don't know (.rar, .7z, .rpgsave, .lsd…)
+ * when a file picker lists the types it accepts. So there every file can be
+ * picked, and the app checks what it got.
+ */
+const pickerAccept = (types: string): string | undefined => (isIOS ? undefined : types);
+
+export function libraryView(root: HTMLElement): () => void {
+  const urls: string[] = [];
+  const grid = h('div', { class: 'grid' });
+  const fileInput = h('input', {
+    type: 'file',
+    accept: pickerAccept(GAME_ARCHIVES),
+    class: 'hidden-input',
+    onChange: () => {
+      const f = fileInput.files?.[0];
+      fileInput.value = '';
+      if (f) void addGame(f, refresh);
+    },
+  });
+
+  const page = h(
+    'div',
+    { class: 'page library' },
+    h(
+      'header',
+      { class: 'topbar' },
+      h('h1', null, 'RPG Player'),
+      h('button', { class: 'icon-btn', 'aria-label': 'Settings', onClick: () => navigate('/settings') }, icon('gear')),
+    ),
+    installHint(),
+    h(
+      'div',
+      { class: 'toolbar' },
+      h('button', { class: 'btn primary', onClick: () => fileInput.click() }, icon('plus'), h('span', null, 'Add game')),
+    ),
+    grid,
+    fileInput,
+  );
+  root.append(page);
+
+  // Desktop browsers: drop a zip anywhere on the page.
+  const onDragOver = (e: DragEvent) => {
+    if (e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault();
+      page.classList.add('dropping');
+    }
+  };
+  const onDragLeave = () => page.classList.remove('dropping');
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    page.classList.remove('dropping');
+    const f = e.dataTransfer?.files?.[0];
+    if (f) void addGame(f, refresh);
+  };
+  page.addEventListener('dragover', onDragOver);
+  page.addEventListener('dragleave', onDragLeave);
+  page.addEventListener('drop', onDrop);
+
+  async function refresh() {
+    const games = await listGames();
+    games.sort((a, b) => (b.lastPlayedAt ?? b.addedAt) - (a.lastPlayedAt ?? a.addedAt));
+    for (const u of urls.splice(0)) URL.revokeObjectURL(u);
+    grid.replaceChildren();
+    if (games.length === 0) {
+      grid.append(
+        h(
+          'div',
+          { class: 'empty' },
+          icon('gamepad', 48),
+          h('h2', null, 'No games yet'),
+          h('p', null, 'Tap Add game and choose a .zip, .rar or .7z of an RPG Maker MV, MZ, 2000, 2003, XP, VX or VX Ace game. It stays on this device, and nothing is uploaded.'),
+          h('p', { class: 'small' }, 'Games can run their own code inside the app, so only add games from people and sites you trust.'),
+        ),
+      );
+      return;
+    }
+    for (const g of games) grid.append(card(g));
+  }
+
+  function card(g: GameRecord): HTMLElement {
+    let cover: Node;
+    if (g.cover) {
+      const url = URL.createObjectURL(g.cover);
+      urls.push(url);
+      cover = h('img', { src: url, alt: '', class: g.coverFit === 'contain' ? 'contain' : '' });
+    } else {
+      cover = h('span', { class: 'placeholder' }, (g.title.trim()[0] ?? '?').toUpperCase());
+    }
+    return h(
+      'article',
+      { class: 'card' },
+      h('button', { class: 'cover', 'aria-label': `Play ${g.title}`, onClick: () => play(g) }, cover),
+      h(
+        'div',
+        { class: 'card-body' },
+        h('div', { class: 'card-text' }, h('div', { class: 'card-title' }, g.title), h('div', { class: 'card-meta' }, `${ENGINE_SHORT[g.engine] ?? g.engine} · ${formatBytes(g.sizeBytes)}`)),
+        h('button', { class: 'icon-btn', 'aria-label': `Options for ${g.title}`, onClick: () => options(g, refresh) }, icon('dots')),
+      ),
+    );
+  }
+
+  void refresh();
+  if (new URLSearchParams(location.search).has('dev')) exposeDevTools(refresh);
+
+  return () => {
+    for (const u of urls) URL.revokeObjectURL(u);
+  };
+}
+
+function installHint(): Node | null {
+  if (!isIOS || isStandalone) return null;
+  return h(
+    'div',
+    { class: 'hint' },
+    icon('info', 18),
+    h(
+      'span',
+      null,
+      'For the best experience, add RPG Player to your Home Screen: in Safari, tap Share, then "Add to Home Screen". Games and saves added there stay separate from Safari. ',
+      h('a', { href: '/install.html' }, 'How to install'),
+    ),
+  );
+}
+
+function play(g: GameRecord) {
+  g.lastPlayedAt = Date.now();
+  void putGame(g);
+  navigate(`/play/${g.id}`, true);
+}
+
+function phaseText(p: ImportProgress): string {
+  if (p.phase === 'reading') return 'Reading the archive…';
+  if (p.phase === 'unpacking') return 'Unpacking the archive…';
+  if (p.phase === 'finishing') return 'Finishing up…';
+  return 'Copying game files…';
+}
+
+export async function addGame(file: File, refresh: () => Promise<void> | void): Promise<void> {
+  if (busy) return;
+  busy = true;
+  let cancel = () => {};
+  const dlg = progressDialog(`Adding ${file.name}`, () => cancel());
+  const running = importGame(file, (p) => {
+    const measured = p.phase === 'copying' || p.phase === 'unpacking';
+    dlg.update(phaseText(p), measured && p.total > 0 ? p.done / p.total : null, measured ? `${formatBytes(p.done)} of ${formatBytes(p.total)}` : undefined);
+  });
+  cancel = running.cancel;
+  try {
+    const out = await running.done;
+    dlg.close();
+    await refresh();
+    const extra = out.savesImported ? ` ${out.savesImported} saves from the PC version came with it.` : '';
+    toast(`Added ${out.game.title}.${extra}`);
+    // XP, VX and VX Ace: the engine and RTP from the PC now, so the game can start offline.
+    if (isRgss(out.game.engine)) void getRgssGameReady(out.game);
+    if (out.result.warnings.length) {
+      await alertDialog('Added, with notes', h('ul', { class: 'notes' }, ...out.result.warnings.map((w) => h('li', null, w))));
+    }
+  } catch (e) {
+    dlg.close();
+    const err = e as ImportFailure;
+    if (err.code === 'cancelled') return;
+    await alertDialog("Couldn't add this game", friendlyImportError(err));
+  } finally {
+    busy = false;
+  }
+}
+
+function friendlyImportError(e: ImportFailure): string {
+  switch (e.code) {
+    case 'storage-full':
+      return `${e.message} Delete a game you no longer play, or free up space on the device.`;
+    case 'failed':
+      return `Something went wrong: ${e.message}`;
+    default:
+      return e.message;
+  }
+}
+
+function options(g: GameRecord, refresh: () => Promise<void>) {
+  actionSheet(g.title, [
+    { label: 'Play', icon: 'play', onClick: () => play(g) },
+    { label: 'Back up saves', icon: 'save', onClick: () => void backup(g) },
+    { label: 'Restore saves…', icon: 'upload', onClick: () => pickRestore(g) },
+    { label: 'About this game', icon: 'info', onClick: () => void info(g) },
+    ...(g.engine === 'mv' || g.engine === 'mz'
+      ? [{ label: `PC mode: ${g.nwjs === false ? 'off' : 'on'}`, icon: 'gear', onClick: () => void togglePcMode(g, refresh) }]
+      : []),
+    ...(g.engine === 'rm2k'
+      ? [{ label: `Text language: ${encodingLabel(g.easyrpg?.encoding)}`, icon: 'gear', onClick: () => pickTextEncoding(g, refresh) }]
+      : []),
+    {
+      label: 'Delete game',
+      icon: 'trash',
+      danger: true,
+      onClick: async () => {
+        const ok = await confirmDialog(
+          `Delete ${g.title}?`,
+          'This removes the game and its saves from this device. Back up the saves first if you want to keep them.',
+          'Delete',
+          true,
+        );
+        if (!ok) return;
+        await deleteGame(g.id);
+        forgetGameInWorker(g.id);
+        await refresh();
+        toast(`Deleted ${g.title}.`);
+      },
+    },
+  ]);
+}
+
+/**
+ * PC mode makes the game believe it runs as its PC release (with file access).
+ * Most downloaded games are PC releases, so it is on unless turned off here.
+ */
+async function togglePcMode(g: GameRecord, refresh: () => Promise<void>) {
+  const on = g.nwjs !== false;
+  const ok = await confirmDialog(
+    on ? 'Turn off PC mode?' : 'Turn on PC mode?',
+    on
+      ? 'PC mode lets games made for computers use their files and window, as they would on a PC. Most downloaded games need it. Turn it off only if this game works better without it. Saves stay the same either way.'
+      : 'PC mode lets games made for computers use their files and window, as they would on a PC. Most downloaded games need it. Saves stay the same either way.',
+    on ? 'Turn off' : 'Turn on',
+  );
+  if (!ok) return;
+  await putGame({ ...g, nwjs: on ? false : undefined });
+  forgetGameInWorker(g.id);
+  await refresh();
+  toast(`PC mode is ${on ? 'off' : 'on'} for ${g.title}.`);
+}
+
+/** 2000/2003 games: the player works out the text encoding, but it can be set when a game's text looks garbled. */
+function pickTextEncoding(g: GameRecord, refresh: () => Promise<void>) {
+  const current = g.easyrpg?.encoding;
+  const choose = async (code: string | undefined) => {
+    const { encoding: _previous, ...rest } = g.easyrpg ?? {};
+    const easyrpg = code ? { ...rest, encoding: code } : rest;
+    await putGame({ ...g, easyrpg: Object.keys(easyrpg).length ? easyrpg : undefined });
+    forgetGameInWorker(g.id);
+    await refresh();
+    toast(`Text language for ${g.title}: ${encodingLabel(code)}.`);
+  };
+  const mark = (on: boolean) => (on ? ' (current)' : '');
+  actionSheet('Text language. Change it only if the game shows garbled text.', [
+    { label: `Automatic${mark(!current)}`, onClick: () => void choose(undefined) },
+    ...TEXT_ENCODINGS.map((e) => ({ label: `${e.label}${mark(e.code === current)}`, onClick: () => void choose(e.code) })),
+  ]);
+}
+
+async function backup(g: GameRecord) {
+  const file = await exportSaves(g);
+  if (!file) {
+    await alertDialog('No saves yet', `${g.title} has no saves on this device yet.`);
+    return;
+  }
+  // Sharing needs a fresh tap, so ask for one.
+  const ok = await confirmDialog(
+    'Backup ready',
+    `"${file.name}" holds all saves for this game. It also works with the PC version (copy the ${g.engine === 'rm2k' ? '.lsd files' : isRgss(g.engine) ? 'Save files' : 'save folder'} inside it into the game's folder).`,
+    isIOS ? 'Save or share' : 'Download',
+  );
+  if (ok) await shareOrDownload(file);
+}
+
+function pickRestore(g: GameRecord) {
+  const input = h('input', { type: 'file', accept: pickerAccept('.zip,.rpgsave,.rmmzsave,.lsd,.rxdata,.rvdata,.rvdata2,application/zip'), class: 'hidden-input' });
+  input.addEventListener('change', async () => {
+    const f = input.files?.[0];
+    input.remove();
+    if (!f) return;
+    const existing = (await getSaves(g.id)).length;
+    if (existing > 0) {
+      const ok = await confirmDialog(
+        'Restore saves?',
+        `Saves from "${f.name}" will replace or add to the ${existing} saved items this game has on this device.`,
+        'Restore',
+      );
+      if (!ok) return;
+    }
+    try {
+      const n = await restoreSaves(g, f);
+      toast(`Restored ${n} saved item${n === 1 ? '' : 's'} for ${g.title}.`);
+    } catch (e) {
+      await alertDialog("Couldn't restore", e instanceof RestoreError ? e.message : `Something went wrong: ${(e as Error).message}`);
+    }
+  });
+  document.body.appendChild(input);
+  input.click();
+}
+
+async function info(g: GameRecord) {
+  const saves = await getSaves(g.id);
+  const rows: Array<[string, string]> = [
+    ['Made with', `${ENGINE_LABELS[g.engine]}${g.engineVersion ? ` ${g.engineVersion}` : ''}`],
+    ['Size', `${formatBytes(g.sizeBytes)} in ${g.fileCount.toLocaleString()} files`],
+    ['Saved items', String(saves.length)],
+    ['Added', new Date(g.addedAt).toLocaleString()],
+    ['From', g.sourceName ?? '—'],
+  ];
+  if (g.encrypted?.images || g.encrypted?.audio) rows.push(['Encrypted', [g.encrypted.images && 'images', g.encrypted.audio && 'audio'].filter(Boolean).join(', ')]);
+  const body = h(
+    'div',
+    null,
+    h('dl', { class: 'info' }, ...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+    g.warnings?.length ? h('ul', { class: 'notes' }, ...g.warnings.map((w) => h('li', null, w))) : null,
+  );
+  await alertDialog(g.title, body);
+}
+
+/** Test hooks, only with ?dev in the address. */
+function exposeDevTools(refresh: () => Promise<void>) {
+  (window as unknown as Record<string, unknown>).__rpgpDev = {
+    async importUrl(url: string) {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const name = decodeURIComponent(url.split('/').pop() || 'game.zip');
+      await addGame(new File([blob], name, { type: 'application/zip' }), refresh);
+      return (await listGames()).map((g) => ({ id: g.id, title: g.title, engine: g.engine, files: g.fileCount }));
+    },
+    listGames,
+  };
+}

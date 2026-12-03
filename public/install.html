@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="How to put RPG Player on your iPhone's Home Screen and add your games.">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>Install RPG Player on your iPhone</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0f1115; color: #eef0f4;
+    font: 17px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    -webkit-text-size-adjust: 100%;
+    padding: calc(24px + env(safe-area-inset-top, 0px)) calc(18px + env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
+  }
+  main { max-width: 640px; margin: 0 auto; }
+  header { display: flex; gap: 14px; align-items: center; margin-bottom: 22px; }
+  header img { width: 56px; height: 56px; border-radius: 13px; }
+  h1 { font-size: 24px; line-height: 1.2; margin: 0; }
+  h2 { font-size: 19px; margin: 28px 0 10px; }
+  p { margin: 0 0 12px; }
+  ol { margin: 0; padding-left: 0; list-style: none; counter-reset: step; }
+  ol li {
+    counter-increment: step; position: relative;
+    background: #1a1d24; border: 1px solid #2d323d; border-radius: 14px;
+    padding: 12px 14px 12px 54px; margin-bottom: 10px;
+  }
+  ol li::before {
+    content: counter(step); position: absolute; left: 14px; top: 12px;
+    width: 26px; height: 26px; border-radius: 50%;
+    background: #e8b24a; color: #1b1406; font-weight: 700; font-size: 15px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .note { color: #9aa3b2; font-size: 15px; }
+  a { color: #e8b24a; }
+  .btn {
+    display: inline-block; margin-top: 8px; padding: 12px 20px; border-radius: 12px;
+    background: #e8b24a; color: #1b1406; font-weight: 700; text-decoration: none;
+  }
+  footer { margin-top: 32px; color: #9aa3b2; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="/icons/apple-touch-icon.png" alt="">
+    <h1>Install RPG Player on your iPhone</h1>
+  </header>
+
+  <p>RPG Player plays RPG Maker games (MV, MZ, 2000, 2003, XP, VX and VX Ace) right on your phone. It's free, there's no App Store, and your games and saves stay on your iPhone.</p>
+
+  <h2>Put it on your Home Screen</h2>
+  <ol>
+    <li>Open <strong>rpg-player.pages.dev</strong> in <strong>Safari</strong>.</li>
+    <li>Tap the <strong>Share</strong> button. On iOS 26 and later, tap <strong>•••</strong> next to the address first, then <strong>Share</strong>.</li>
+    <li>Scroll down and tap <strong>Add to Home Screen</strong>. If you see <strong>Open as Web App</strong>, leave it on.</li>
+    <li>Tap <strong>Add</strong>, then open <strong>RPG Player</strong> from your Home Screen.</li>
+  </ol>
+  <p class="note">Always play from the Home Screen icon. It works without Wi-Fi, opens full screen, and keeps its own games and saves, separate from Safari tabs.</p>
+
+  <h2>Add a game</h2>
+  <ol>
+    <li>Get the game onto your iPhone as a <strong>.zip</strong>, <strong>.rar</strong> or <strong>.7z</strong> file, for example through iCloud Drive, OneDrive or Google Drive.</li>
+    <li>In RPG Player, tap <strong>Add game</strong>, then <strong>Choose File</strong>, and pick the file.</li>
+    <li>Tap the game to play. The round button on screen opens the game menu, where you can adjust the touch controls.</li>
+  </ol>
+  <p class="note">Back up your saves now and then: tap the <strong>⋯</strong> next to a game, then <strong>Back up saves</strong>. In Settings, tap <strong>Protect my games</strong> so the iPhone doesn't clear them when space runs low.</p>
+  <p class="note">XP, VX and VX Ace support is experimental. RPG Player doesn't include RPG Maker's RTP files, so games that rely on them may miss some graphics or sounds.</p>
+
+  <a class="btn" href="/">Open RPG Player</a>
+
+  <footer>
+    RPG Player is free software (GNU GPL version 3 or later). <a href="https://github.com/bthai7437/rpg-player">Source code</a>.
+    RPG Maker is a trademark of Gotcha Gotcha Games and KADOKAWA. RPG Player is not affiliated with them.
+  </footer>
+</main>
+</body>
+</html>

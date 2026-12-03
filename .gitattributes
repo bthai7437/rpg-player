@@ -1,0 +1,14 @@
+# Keep every file byte-for-byte as committed, with LF line endings, on every
+# computer. The engines' files are checked against SHA-256 checksums
+# (src/runtime/rgss/core-files.ts, the SOURCE.txt files), which a CRLF
+# conversion on Windows would break.
+* text=auto eol=lf
+public/rgss/mkxp-z/** -text
+public/runtime/easyrpg-player/** -text
+public/licenses/** -text
+src/runtime/rgss/vendor/** -text
+*.wasm binary
+*.png binary
+*.rar binary
+*.zip binary
+*.7z binary

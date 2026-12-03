@@ -1,0 +1,44 @@
+mkxp-z (libretro core), web (Emscripten) build
+==============================================
+
+These files are an unmodified pre-release web build of mkxp-z, which plays
+RPG Maker XP, VX and VX Ace games, inside RetroArch's web frontend:
+
+  mkxp-z_libretro.js        258,192 bytes   sha256 32cc06deabe4a37426245142067379e262e9efcc3289be918e42ceb3759138a1
+  mkxp-z_libretro.wasm   42,540,998 bytes   sha256 613ebf7efb8c18241b45b37efeb0ec62df7b5c9ad999335fb46754eaed0ced0c
+
+Downloaded on 2 December 2026 from the mkxp-z libretro test site
+  https://white-axe.github.io/mkxp-z-libretro-emscripten/
+  (the build its "Nostalgist.js with KNight-Blade" page loads).
+
+License: the combined program is distributed under the GNU General Public
+License, version 3 (see COPYING.txt). mkxp-z is licensed under the GNU GPL
+version 2 or later; RetroArch under the GNU GPL version 3. The build also
+contains CRuby (Ruby license / BSD-2-Clause), PhysFS (zlib), SDL (zlib),
+FluidSynth (LGPL 2.1 or later) with the GMGSx sound font, and other libraries
+under their own free licenses.
+
+Corresponding source code. The site's repository builds these files with its
+GitHub Actions workflow and pins every part as a git submodule. At its latest
+commit when this copy was made (0b0a95277171dfdb2a261c8e50888bf48691ad6e,
+21 October 2026):
+  https://github.com/white-axe/mkxp-z-libretro-emscripten
+    mkxp-z         https://github.com/white-axe/mkxp-z  commit 5cd3203660d16ab8cfb8dd962e04216662f8f8e9
+                   (branch "libretro", proposed upstream as https://github.com/mkxp-z/mkxp-z/pull/255)
+    RetroArch      https://github.com/libretro/RetroArch  commit 69a4f0ea1e8aaf442ae4858f2e7f2b31a1776576
+                   plus retroarch.patch from the site's repository
+    libretro-super https://github.com/libretro/libretro-super  commit 132afcff7fc2c4be9f08cfa1ed3be24d10992aa5
+
+RPG Player loads these files unchanged through Nostalgist.js (MIT, in
+src/runtime/rgss/vendor/) and drives them from src/runtime/rgss/ (the game
+page, game archive, RTP, saves and controls).
+
+RPG Maker RTPs (Run Time Packages) are not included. They belong to
+Kadokawa/Enterbrain; RPG Player takes them from the RTP installed on the PC
+that runs the home server (see server/rgss.mjs).
+
+To update: download the new mkxp-z_libretro.js and mkxp-z_libretro.wasm from
+the test site (or build them from the repository above), replace both files,
+update this file and its copy in public/licenses/mkxp-z/, put the new sizes and
+checksums in src/runtime/rgss/core-files.ts, run "npm run build", and test an
+XP and a VX Ace game.

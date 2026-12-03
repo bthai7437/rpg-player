@@ -1,0 +1,25 @@
+EasyRPG Player 0.8.1.1, web (Emscripten) build
+================================================
+
+These files are the official, unmodified web build of EasyRPG Player, which
+plays RPG Maker 2000 and 2003 games:
+
+  index.js     241,066 bytes   sha256 91f2e098f3a7eb2b5c68daca63890f1140a76c46722c233db000c7eb542b98cb
+  index.wasm 8,862,380 bytes   sha256 7638837eb4b4cc51e2fd068c760609e6076d776c5572519c203ef0064ec51b24
+
+Downloaded on 2 December 2026 from
+  https://easyrpg.org/downloads/player/0.8.1.1/easyrpg-player-0.8.1.1-js.tar.gz
+  (sha256 99b6963c943bb355e1b1221125cb4536ca2f627c329d8a89cee5a928cdd6a14f)
+
+License: GNU General Public License, version 3 or later. See COPYING.txt.
+Copyright (C) the EasyRPG Project and contributors. https://easyrpg.org/
+
+Corresponding source code for this exact version:
+  https://easyrpg.org/downloads/player/0.8.1.1/easyrpg-player-0.8.1.1.tar.gz
+  (sha256 1f095c75a0e3150dd7e056500d7740b01f2d4d1696170346721d6e864c014629)
+  https://github.com/EasyRPG/Player/tree/0.8.1.1
+
+RPG Player loads these files unchanged and drives them from
+src/runtime/easyrpg/ (the page around the player, saves and controls).
+To update: download the new "-js" archive from https://easyrpg.org/player/downloads/,
+replace index.js and index.wasm, update this file, and test a 2000 and a 2003 game.
