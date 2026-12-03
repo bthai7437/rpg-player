@@ -1,89 +1,103 @@
 # RPG Player
 
-A free web app that plays RPG Maker games (MV, MZ, 2000, 2003, XP, VX and VX Ace)
-on an iPhone, or in any modern browser. Add it to your Home Screen and it works
-like an app, offline, with no App Store. Games and saves stay on your device:
-nothing is uploaded.
+A free web app that plays RPG Maker games on your iPhone, or in any modern
+browser. Add it to your Home Screen and it works like an app, offline, with no
+App Store. Your games and saves stay on your device: nothing is uploaded.
 
-- **Open the app:** https://rpg-player.pages.dev
-- **Put it on an iPhone:** https://rpg-player.pages.dev/install.html
+**Open the app: https://rpg-player.pages.dev**
 
-RPG Player doesn't come with any games. You add your own, as a `.zip`, `.rar`
-or `.7z` of the game's folder.
+RPG Player doesn't come with any games. You add your own.
 
 ## What it plays
 
-| RPG Maker | Runs in | Notes |
-| --- | --- | --- |
-| MV, MZ | the game's own engine, in the browser | "PC mode" stands in for the desktop features (NW.js) that most PC releases use. |
-| 2000, 2003 | [EasyRPG Player](https://easyrpg.org/) 0.8.1.1 | Games that rely on the RTP need the player's own copy (Settings, RTPs). |
-| XP, VX, VX Ace | [mkxp-z](https://github.com/mkxp-z/mkxp-z) (libretro web build) | Experimental. Games that need the RTP need the player's own copy (Settings, RTPs), or stop with a message saying so. Needs cross-origin isolation (see `public/_headers`). |
+| RPG Maker | Notes |
+| --- | --- |
+| MV, MZ | Most games just work. |
+| 2000, 2003 | Games that use the RTP need your own copy of it (see [RTPs](#rtps)). |
+| XP, VX, VX Ace | Experimental. Games that use the RTP need your own copy of it. |
 
-**RTPs are not included.** RPG Maker's Run Time Packages belong to Kadokawa and
-Enterbrain, so they are never part of this repository or the website. Players who
-own one add it themselves: zip the installed RTP folder, then **Settings > RTPs > Add
-an RTP**. The app tells which RTP it is (2000, 2003, XP, VX or VX Ace), keeps it in
-the browser's private storage, and every game of that version uses it
-(`src/shared/rtp.ts`). On your own PC, the optional home server (below) can also hand
-your installed RTPs to the app.
+## Put it on your iPhone
 
-## Build it
+1. Open https://rpg-player.pages.dev in **Safari**.
+2. Tap the **Share** button. On iOS 26 and later, tap **•••** next to the
+   address first, then **Share**.
+3. Tap **Add to Home Screen** (leave **Open as Web App** on if you see it), then **Add**.
+4. Open RPG Player from your Home Screen.
 
-You need [Node.js](https://nodejs.org/) 22.12 or later.
+Always play from the Home Screen icon. It opens full screen, works without
+Wi-Fi, and keeps its own games and saves, separate from Safari tabs. There's a
+step-by-step guide at https://rpg-player.pages.dev/install.html.
 
-```
-npm install
-npm run build      # the finished site is in dist/
-npm test
-```
+## Add a game
 
-`dist/` is a plain static site. The engine for XP/VX/VX Ace is split into 20 MB
-pieces, because Cloudflare Pages allows at most 25 MiB a file.
+1. Get the game onto your device as a `.zip`, `.rar` or `.7z` of the game's
+   folder, for example through iCloud Drive, OneDrive or Google Drive.
+2. In RPG Player, tap **Add game** and pick the file.
+3. Tap the game to play.
 
-## Publish it
+Games can run their own code inside the app, so **only add games from people and
+sites you trust.**
 
-The public site runs on Cloudflare Pages (free plan).
+Tap the **⋯** next to a game for more: back up or restore saves, see what the
+game was made with, or delete it. MV and MZ games also have **PC mode**, which
+most downloaded games need (it's on by default; turn it off only if a game works
+better without it). 2000 and 2003 games have **Text language**, for when a game's
+text looks garbled.
 
-```
-npx wrangler login   # once per computer
-npm run deploy
-```
+## RTPs
 
-`npm run deploy` publishes only what is committed and pushed to GitHub, so the
-site always matches this source code. It builds the app, then uploads `dist/`
-to the Pages project `rpg-player`. `public/_headers` sets the security headers,
-and the cross-origin isolation headers the XP/VX/VX Ace engine needs.
+Many 2000, 2003, XP, VX and VX Ace games use pictures and sounds from RPG
+Maker's RTP (Run Time Package) instead of carrying their own. The RTPs are
+copyrighted, so RPG Player can't include them, but you can add your own copy
+once and every game of that version uses it.
 
-## Home server (optional)
+1. On a Windows PC, install the RTP. It comes with RPG Maker, and the official
+   RPG Maker website offers each one as a free download.
+2. Find the installed RTP folder. Usually:
+   - XP: `C:\Program Files (x86)\Common Files\Enterbrain\RGSS\Standard`
+   - VX: `...\Enterbrain\RGSS2\RPGVX`
+   - VX Ace: `...\Enterbrain\RGSS3\RPGVXAce`
+   - 2000/2003: the `RTP` folder of the RTP install
+3. Right-click the folder, choose **Compress to ZIP file**, and send the zip to
+   your phone.
+4. In RPG Player, go to **Settings > RTPs > Add an RTP** and pick the zip. The
+   app works out which RTP it is.
 
-To play from your own Windows PC over home Wi-Fi instead, double-click
-`Start RPG Player Server.cmd` (or run `npm run serve`). It serves the app over
-HTTPS on your home network, with a certificate it makes for that network only
-(`npm run cert`), and gives XP/VX/VX Ace games the RTPs installed on the PC.
-Certificates, keys and RTPs stay on the PC: they are never committed.
+Add the installed folder, not the installer (`.exe`). For 2000/2003, add the RTP
+in the same language as the game (English or Japanese).
 
-## Licence
+## Controls
 
-RPG Player is free software: you can share and change it under the terms of the
-GNU General Public License, version 3 or (at your option) any later version.
-See [LICENSE](LICENSE).
+On a touch screen, on-screen controls appear over the game. Tap the round
+button on screen to open the game menu, where you can:
 
-Additional permission under GNU GPL version 3 section 7: if you modify this
-program, or any covered work, by linking or combining it with 7-Zip (or a
-modified version of it), including its RAR decompression code, which is under
-the unRAR licence restriction, the licensors of this program grant you
-additional permission to convey the resulting work.
+- **Adjust touch controls:** drag a control to move it, or tap one to change its
+  size or what it does (any game button or keyboard key). You can also add and
+  remove buttons, change how see-through they are, or reset everything.
+- **Hide touch controls** for a game, if you play with a keyboard or don't need them.
+- **Turn on pinch zoom:** spread two fingers on the game to zoom in, pinch to
+  zoom out.
+- Restart the game, or go back to the library (and, on a computer, go full screen).
 
-The app includes these programs, each under its own licence. Each folder below
-holds the licence text and says where to get that program's source code:
+On a computer, the game's normal keyboard controls work.
 
-| Part | Licence | Where |
-| --- | --- | --- |
-| EasyRPG Player 0.8.1.1 (web build) | GPL 3.0 or later | `public/runtime/easyrpg-player/` |
-| mkxp-z with RetroArch (web build) | GPL 3.0 (mkxp-z: GPL 2.0 or later) | `public/rgss/mkxp-z/`, `public/licenses/mkxp-z/` |
-| Nostalgist.js 0.23.0 | MIT | `src/runtime/rgss/vendor/` |
-| 7-Zip 24.09 (npm `7z-wasm` 1.2.0) | LGPL 2.1 or later, plus the unRAR restriction | `public/licenses/7-zip/` |
-| fflate | MIT | npm package `fflate` |
+## Keep your saves safe
+
+Your games and saves live only in the app on that device. **Deleting the app from
+your Home Screen deletes its games and saves**, and so does clearing Safari's
+website data.
+
+- **Back up saves now and then:** tap **⋯** next to a game, then **Back up
+  saves**. You get a zip you can keep in Files or iCloud Drive. Use **Restore
+  saves…** to bring it back, or to load save files from the PC version. The backup also works with the PC version of the game.
+- **Settings > Protect my games** asks the device not to clear the app's storage
+  when space runs low.
+
+## Source code and licence
+
+RPG Player is free software under the GNU General Public License, version 3 or
+later. See [LICENSE](LICENSE). For building it, running your own copy, and the
+licences of the programs it includes, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 RPG Maker is a trademark of Gotcha Gotcha Games and KADOKAWA. RPG Player is not
 affiliated with them.
