@@ -16,11 +16,13 @@
 import appCss from '../../app/styles.css?inline';
 import { actionSheet, alertDialog, toast } from '../../app/dialogs';
 import { formatBytes, h, icon, isIOS } from '../../app/dom';
+import { controllerDialog, startGamepads } from '../../app/gamepad';
 import { createPinchZoom } from '../../app/pinch-zoom';
 import { createTouchControls, disposeTouchControls, editTouchControls, type TouchLayout } from '../../app/touch-controls';
 import { getGame, getManifest, getMeta, putMeta } from '../../shared/db';
 import type { GameManifest } from '../../shared/types';
 import type { ShimApi } from '../mvmz';
+import { hideGamepads } from '../gamepads-off';
 import { blockNativeZoom } from '../zoom-guard';
 import { gatherGameFiles, PageError } from './files';
 import { saveFolderName } from './game-ini';
@@ -114,6 +116,9 @@ for (const type of ['pointerdown', 'touchend', 'keydown', 'click']) {
   window.addEventListener(type, resumeAudio, { capture: true, passive: true });
 }
 
+// ---- game controllers: read by this page (src/app/gamepad.ts), not by RetroArch ----
+const readGamepads = hideGamepads(window);
+
 // ---- page state ----
 const params = new URLSearchParams(location.search);
 const gameId = params.get('game') ?? '';
@@ -135,6 +140,8 @@ let rubyStarted = false;
 let wakeLock: WakeLockSentinel | null = null;
 let controls: HTMLElement | null = null;
 let touchLayout: TouchLayout | null = null;
+/** The touch controls were hidden because a controller connected; they come back when it goes. */
+let padHidControls = false;
 let leaving = false;
 
 document.head.append(h('style', null, appCss + PAGE_CSS));
@@ -517,9 +524,11 @@ async function boot(): Promise<void> {
   fitCanvas();
   watchBoot();
   setInterval(() => void syncSaves(), 2000);
+  const pad = startGamepads(() => gameApi, { read: readGamepads, onConnected: controllerConnected });
   const showControls = (await getMeta<boolean>(`controls:${game.id}`)) ?? true;
   touchLayout = (await getMeta<TouchLayout>(`touch-layout:${game.id}`)) ?? (await getMeta<TouchLayout>('touch-layout')) ?? null;
-  if (showControls) toggleControls(true);
+  if (showControls && pad.connected) padHidControls = true;
+  else if (showControls) toggleControls(true);
   zoom.enabled = (await getMeta<boolean>('pinch-zoom')) ?? false;
   for (const w of warnings) toast(w, { error: true, timeout: 12000 });
 }
@@ -592,17 +601,32 @@ async function backToLibrary(): Promise<void> {
 
 // ---- controls and menu ----
 
+/** The game's buttons, for the touch controls and controllers. */
+const gameApi = {
+  press: (b: Button, down: boolean) => fireKey(BUTTON_KEYS[b], down),
+  key: (code: string, down: boolean) => {
+    if (TOUCH_KEYS.includes(code)) fireKey(EXTRA_KEYS[code] ?? code, down);
+  },
+  keys: TOUCH_KEYS,
+  started: () => rubyStarted,
+} satisfies ShimApi;
+
+/** With a controller in use the touch controls only get in the way: they hide until it goes (as in player.ts). */
+function controllerConnected(on: boolean) {
+  if (on && controls) {
+    toggleControls(false);
+    padHidControls = true;
+    toast('Controller connected. The touch controls are hidden while it is connected.');
+  } else if (!on && padHidControls) {
+    padHidControls = false;
+    toggleControls(true);
+    toast('Controller disconnected. The touch controls are back.');
+  }
+}
+
 function toggleControls(on: boolean) {
   if (on && !controls) {
-    const api = {
-      press: (b: Button, down: boolean) => fireKey(BUTTON_KEYS[b], down),
-      key: (code: string, down: boolean) => {
-        if (TOUCH_KEYS.includes(code)) fireKey(EXTRA_KEYS[code] ?? code, down);
-      },
-      keys: TOUCH_KEYS,
-      started: () => rubyStarted,
-    } satisfies ShimApi;
-    controls = createTouchControls(() => api, {
+    controls = createTouchControls(() => gameApi, {
       layout: touchLayout,
       onSave: (layout) => {
         // Kept for this game, and as the starting point for games not adjusted yet (as in player.ts).
@@ -634,6 +658,7 @@ function openMenu() {
       label: controls ? 'Hide touch controls' : 'Show touch controls',
       icon: 'gamepad',
       onClick: () => {
+        padHidControls = false;
         toggleControls(!controls);
         void putMeta(`controls:${gameId}`, !!controls);
       },
@@ -643,6 +668,7 @@ function openMenu() {
       icon: 'move',
       onClick: () => {
         if (!controls) {
+          padHidControls = false;
           toggleControls(true);
           void putMeta(`controls:${gameId}`, true);
         }
@@ -658,6 +684,7 @@ function openMenu() {
         toast(zoom.enabled ? 'Pinch zoom is on: spread two fingers on the game to zoom in, pinch them to zoom out.' : 'Pinch zoom is off.');
       },
     },
+    { label: 'Controller buttons', icon: 'gamepad', onClick: () => void controllerDialog(TOUCH_KEYS, readGamepads) },
     ...(zoom.zoomed ? [{ label: 'Zoom back out', icon: 'zoom', onClick: () => zoom.reset() }] : []),
     {
       label: 'Restart game',

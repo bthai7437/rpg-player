@@ -3,6 +3,7 @@ import { listGames } from '../shared/db';
 import { listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
 import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
+import { controllerDialog } from './gamepad';
 import { navigate } from './router';
 import { importRtp, removeRtp } from './rtp';
 import { workerInfo } from './sw-client';
@@ -55,6 +56,17 @@ export function settingsView(root: HTMLElement): void {
           ),
           h('p', null, 'The installer itself (.exe) only runs on Windows, so add the installed folder, not the installer. For 2000/2003, add the RTP in the same language as the game (English or Japanese), since their file names differ.'),
         ),
+      ),
+      h(
+        'section',
+        null,
+        h('h2', null, 'Game controllers'),
+        h(
+          'p',
+          { class: 'small' },
+          'Xbox, PlayStation and other Bluetooth controllers work in every game. Pair one in your device\'s Bluetooth settings, start a game, and press any button on it. The touch controls hide while a controller is connected.',
+        ),
+        h('button', { class: 'btn secondary', onClick: () => void controllerDialog() }, 'Controller buttons'),
       ),
       isIOS && !isStandalone
         ? h(

@@ -16,11 +16,14 @@
  *  - Shows "Tap to start", which also unlocks sound (iOS needs a tap first).
  *  - Makes the picture fill the screen, picks a sound format the browser can
  *    play, and turns "quit game" into a return to the library.
+ *  - Hides game controllers from the game: the app reads them instead, with
+ *    the player's button choices.
  *  - Reports errors to the app.
  */
 import { applySaveChanges, getMeta, openDB, putMeta, setDbOpener, type SaveChange } from '../shared/db';
 import { fromJsonSafe } from '../shared/encode';
 import type { SaveArea } from '../shared/types';
+import { hideGamepads } from './gamepads-off';
 import { KEYBOARD_KEYS } from './keys';
 import { installNwjs } from './nwjs';
 import { blockNativeZoom } from './zoom-guard';
@@ -63,6 +66,8 @@ declare global {
 (() => {
   const cfg = window.__RPGP__;
   if (!cfg || window.__RPGP_API__) return;
+  // The app reads controllers and presses the game's buttons (src/app/gamepad.ts).
+  hideGamepads(window);
   const gameId = cfg.gameId;
   const w = window as unknown as Record<string, any>;
   // State used by several parts below (declared first: PC mode can need it while starting).
