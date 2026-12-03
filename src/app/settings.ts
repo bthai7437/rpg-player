@@ -1,8 +1,10 @@
 /** Settings and information: storage space, protection from clearing, version, credits. */
 import { listGames } from '../shared/db';
 import { listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
-import { agoText, backUpChanges, backUpToFolder, folderStatus, linkFolder, onAutoBackupChange, REMIND_CHOICES, reminderDays, resumeFolder, setReminderDays, unlinkFolder } from './auto-backup';
+import { backUpChanges, backUpToFolder, folderStatus, linkFolder, onAutoBackupChange, askToBackUp, resumeFolder, setAskToBackUp, unlinkFolder } from './auto-backup';
+import { agoText } from '../shared/backup-files';
 import { backUpGames } from './backup-ui';
+import { restoreFromBackup } from './restore-all';
 import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { canPickFolder } from './game-backup';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
@@ -72,6 +74,9 @@ export function settingsView(root: HTMLElement): () => void {
           'Back up all games',
         ),
         auto,
+        h('h3', { class: 'restore-heading' }, 'Restore'),
+        h('p', { class: 'small' }, canPickFolder() ? 'Puts back everything from a backup folder: games, saves, RTPs and app settings. Games already in the app are left as they are.' : 'Pick all the files in your backup folder to put back games, saves, RTPs and app settings. Games already in the app are left as they are.'),
+        h('button', { class: 'btn secondary', onClick: () => void restoreFromBackup() }, 'Restore from backup'),
       ),
       h(
         'section',
@@ -185,7 +190,7 @@ export function settingsView(root: HTMLElement): () => void {
   async function renderAuto() {
     if (canPickFolder()) {
       const st = await folderStatus();
-      const intro = h('p', { class: 'small' }, 'Keeps a copy of every game and its saves in a folder on this computer. Each game is copied once. Its saves are copied again when they change, to "<game> saves.zip". Old copies are replaced, so the folder doesn\'t fill up.');
+      const intro = h('p', { class: 'small' }, 'Keeps a copy of everything in the app in a folder on this computer: games, saves, RTPs and settings. Each game is copied once. Saves are copied within about a minute of each save. Old copies are replaced, so the folder doesn\'t fill up.');
       if (!st.folder) {
         auto.replaceChildren(
           h('h3', null, 'Automatic backup'),
@@ -207,7 +212,6 @@ export function settingsView(root: HTMLElement): () => void {
         ),
         paused ? h('p', { class: 'small' }, 'The browser needs your OK to use this folder again.') : '',
         st.error ? h('p', { class: 'small error-text' }, st.error) : '',
-        h('p', { class: 'small' }, 'To restore, add "<game>.zip" with Add game, then restore "<game> saves.zip" from the game\'s menu.'),
         h(
           'div',
           { class: 'buttons' },
@@ -239,16 +243,18 @@ export function settingsView(root: HTMLElement): () => void {
       );
       return;
     }
-    const days = await reminderDays();
-    const pick = h(
-      'select',
-      { onChange: () => void setReminderDays(Number(pick.value)) },
-      ...REMIND_CHOICES.map(([d, label]) => h('option', { value: String(d), selected: d === days }, label)),
-    );
+    const ask = await askToBackUp();
+    const box = h('input', { type: 'checkbox', checked: ask, onChange: () => void setAskToBackUp(box.checked) });
     auto.replaceChildren(
       h('h3', null, 'Backup reminder'),
-      h('p', { class: 'small' }, isIOS ? 'iPhone doesn\'t let apps save files on their own, so the app reminds you to save new games and changed saves to Files. Each game keeps the same file name, so choose Replace and old copies don\'t pile up.' : 'This browser doesn\'t let apps save files on their own, so the app reminds you to save new games and changed saves.'),
-      h('label', null, h('span', null, 'Remind me'), pick),
+      h(
+        'p',
+        { class: 'small' },
+        isIOS
+          ? 'iPhone doesn\'t let apps save files on their own. The library shows when you last backed up, with a Back up link that saves new games, changed saves, RTPs and settings to Files. Each file keeps the same name, so choose Replace and old copies don\'t pile up.'
+          : 'This browser doesn\'t let apps save files on their own. The library shows when you last backed up, with a Back up link that saves new games, changed saves, RTPs and settings.',
+      ),
+      h('label', null, box, h('span', null, 'Ask me when there are new saves (at most once a week)')),
       h('div', { class: 'buttons' }, h('button', { class: 'btn secondary', onClick: () => void backUpChanges() }, 'Back up changes')),
     );
   }

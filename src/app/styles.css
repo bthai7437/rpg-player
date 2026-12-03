@@ -77,10 +77,13 @@ p { margin: 0 0 10px; }
 .backup-hint span { flex: 1 1 220px; }
 .backup-hint .btn { min-height: 36px; padding: 0 14px; font-size: 14px; }
 .auto-backup { margin-top: 16px; }
+.restore-heading { font-size: 16px; margin: 18px 0 6px; }
 .auto-backup h3 { font-size: 16px; margin: 0 0 6px; }
 .auto-backup .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 .auto-backup label { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
-.auto-backup select { min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 15px; }
+.auto-backup input[type=checkbox] { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
+.backup-line { margin: -4px 0 12px; }
+.link-btn { background: none; border: 0; padding: 4px 2px; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* ---------- library grid ---------- */
 

@@ -1,25 +1,36 @@
 /**
  * Automatic backup of the app's games and saves, outside the app.
  *
+ * What a backup folder holds (names never change, so nothing piles up):
+ *   <Title>.zip                 each game, with its saves and settings (as "Back up game"),
+ *                               written once
+ *   <Title> saves.zip           its saves, replaced when they change
+ *   RPG Player settings.json    app-wide settings (touch controls, controller buttons, zoom)
+ *   RPG Maker XP RTP.zip …      each RTP added in Settings, written once
+ * "Restore from backup" in Settings puts all of it back (restore-all.ts).
+ *
  * Folder mode (Chrome and Edge, where a web app can write into a folder): the
- * person links a folder once. Each game is copied there once, as
- * "<Title>.zip" (the same zip as "Back up game"), and its saves as
- * "<Title> saves.zip", which is replaced whenever the saves change. File names
- * never change, so the folder doesn't fill up with dated copies, and a big
- * game is only written again if its zip goes missing from the folder.
+ * person links a folder once and it is kept up to date. A big game or RTP is
+ * only written again if its zip goes missing from the folder.
  *
  * Elsewhere (iPhone, Safari, Firefox) nothing can be written without a tap, so
- * the library shows a reminder (weekly unless the person picks daily or
- * monthly). One tap makes the same files for
- * whatever is new or changed and opens the share sheet (Save to Files).
+ * the library shows "Last backup: …" with a Back up link, and asks (at most
+ * weekly, never during play, with "Don't ask again") only when there are new
+ * games or saves. Back up makes the same files for whatever is new or changed
+ * and opens the share sheet (Save to Files).
  */
-import { deleteMeta, getMeta, getSaves, listGames, putMeta } from '../shared/db';
+import { deleteMeta, getManifest, getMeta, getSaves, listGames, putMeta } from '../shared/db';
+import { GameFileReader, opfsRoot } from '../shared/opfs';
+import { isRm2kRtp, listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
 import type { GameRecord } from '../shared/types';
+import { storedZip } from '../shared/zip-writer';
+import { rtpFileName, SETTINGS_FILE } from '../shared/backup-files';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { confirmDialog, progressDialog, toast } from './dialogs';
 import { formatBytes, isIOS } from './dom';
 import { canPickFolder, makeGameBackup, pickBackupFolder, writeToFolder } from './game-backup';
 import { currentPath } from './router';
+import { rgssRtpPaths } from './rtp';
 import { safeFileTitle, savesBackupFiles } from './saves';
 
 const DIR_KEY = 'auto-backup:dir';
@@ -27,15 +38,8 @@ const FOLDER_STATE_KEY = 'auto-backup:folder';
 const SHARE_STATE_KEY = 'auto-backup:share';
 const REMIND_KEY = 'auto-backup:remind';
 
-const DAY_MS = 24 * 60 * 60_000;
-/** Reminder choices, in days (0: off). Weekly unless the person picks another. */
-export const REMIND_CHOICES: ReadonlyArray<[number, string]> = [
-  [1, 'Every day'],
-  [7, 'Every week'],
-  [30, 'Every month'],
-  [0, 'Never'],
-];
-const REMIND_DEFAULT_DAYS = 7;
+/** At most how often the app asks to back up (only when there are new games or saves). */
+const ASK_EVERY_MS = 7 * 24 * 60 * 60_000;
 /** How often the app checks for changed saves while it is open (folder mode), so a save is copied within about a minute. */
 const CHECK_EVERY_MS = 60_000;
 
@@ -51,6 +55,10 @@ interface GameState {
 
 interface State {
   games: Record<string, GameState>;
+  /** Fingerprint of the app settings last backed up. */
+  settings?: string;
+  /** RTPs backed up: when each was added to the app. */
+  rtps?: Partial<Record<RtpKind, number>>;
   /** Last time anything was backed up. */
   lastAt?: number;
   /** Share mode: when the reminder was last closed, or when tracking started. */
@@ -111,6 +119,10 @@ export async function savesFingerprint(gameId: string): Promise<string> {
     else if (v instanceof Blob) parts.push(new Uint8Array(await v.arrayBuffer()));
     else parts.push(strToU8(JSON.stringify(v) ?? ''));
   }
+  return fingerprint(parts);
+}
+
+async function fingerprint(parts: Uint8Array[]): Promise<string> {
   const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -127,6 +139,117 @@ async function savesZip(g: GameRecord, name: string): Promise<File | null> {
   if (!files) return null;
   const zipped = zipSync(files as Zippable, { level: 6 });
   return new File([zipped as Uint8Array<ArrayBuffer>], `${name} saves.zip`, { type: 'application/zip' });
+}
+
+// ---------------------------------------------------------------------------
+// App settings and RTPs
+
+
+/** App-wide settings kept in a backup. Per-game settings travel in each game's zip. */
+export const APP_SETTING_KEYS = ['touch-layout', 'pinch-zoom', 'gamepad-map'] as const;
+
+export interface SettingsBackup {
+  format: 'rpg-player-settings';
+  version: 1;
+  settings: Partial<Record<(typeof APP_SETTING_KEYS)[number], unknown>>;
+}
+
+async function settingsSnapshot(): Promise<{ text: string; fp: string }> {
+  const settings: SettingsBackup['settings'] = {};
+  for (const k of APP_SETTING_KEYS) {
+    const v = await getMeta<unknown>(k).catch(() => undefined);
+    if (v !== undefined) settings[k] = v;
+  }
+  const fp = Object.keys(settings).length ? await fingerprint([strToU8(JSON.stringify(settings))]) : '';
+  const backup: SettingsBackup = { format: 'rpg-player-settings', version: 1, settings };
+  return { text: JSON.stringify(backup, null, 2), fp };
+}
+
+/** The zip of an RTP, which adding back in Settings (or "Restore from backup") takes as is. */
+export async function makeRtpBackup(rec: RtpRecord): Promise<File> {
+  const name = rtpFileName(rec.kind);
+  if (isRm2kRtp(rec.kind)) {
+    const manifest = rec.storeId ? await getManifest(rec.storeId) : undefined;
+    if (!rec.storeId || !manifest) throw new Error(`The ${RTP_LABELS[rec.kind]}'s files are missing.`);
+    const reader = new GameFileReader(rec.storeId);
+    const sources = [];
+    for (const [i, p] of manifest.paths.entries()) sources.push({ name: p, data: await reader.read(i) });
+    return new File([await storedZip(sources)], name, { type: 'application/zip' });
+  }
+  // XP/VX/VX Ace RTPs are already kept as a zip (the .mkxpz archive).
+  let dir = await opfsRoot();
+  const path = rgssRtpPaths(rec.kind).archive;
+  for (const part of path.slice(0, -1)) dir = await dir.getDirectoryHandle(part);
+  const file = await (await dir.getFileHandle(path[path.length - 1])).getFile();
+  return new File([file], name, { type: 'application/zip' });
+}
+
+// ---------------------------------------------------------------------------
+// What needs backing up
+
+interface Item {
+  /** What the progress dialog shows. */
+  label: string;
+  /** Game zips and RTPs: big, written once. */
+  big: boolean;
+  game?: GameRecord;
+  make(opts: { cancelled?: () => boolean; onProgress?: (done: number, total: number) => void }): Promise<File | null>;
+  /** Marks it as backed up in the state, once the file is safely out. */
+  done(): void;
+}
+
+/**
+ * Everything that isn't backed up yet: games never copied (or whose zip went
+ * missing, when `exists` can tell), saves that changed, app settings that
+ * changed, and RTPs not copied yet.
+ */
+async function planItems(state: State, opts: { bigItems: boolean; exists?: (name: string) => Promise<boolean> }): Promise<Item[]> {
+  const items: Item[] = [];
+  const games = await listGames();
+  prune(state, games);
+  for (const g of games) {
+    const st = nameFor(state, g);
+    const zipName = `${st.name}.zip`;
+    const fp = await savesFingerprint(g.id);
+    const missing = !st.game || (opts.exists && !(await opts.exists(zipName)));
+    if (missing) {
+      if (!opts.bigItems) continue;
+      items.push({
+        label: g.title,
+        big: true,
+        game: g,
+        make: (o) => makeGameBackup(g, { fileName: zipName, cancelled: o.cancelled, onProgress: o.onProgress && ((p) => o.onProgress!(p.done, p.total)) }),
+        // The game zip holds its saves too, so they are up to date after it.
+        done: () => {
+          st.game = true;
+          st.saves = fp;
+        },
+      });
+    } else if (fp !== '' && fp !== (st.saves ?? '')) {
+      items.push({ label: `${g.title} (saves)`, big: false, game: g, make: () => savesZip(g, st.name), done: () => (st.saves = fp) });
+    }
+  }
+
+  const settings = await settingsSnapshot();
+  if (settings.fp !== (state.settings ?? '') || (settings.fp && opts.exists && !(await opts.exists(SETTINGS_FILE)))) {
+    items.push({
+      label: 'App settings',
+      big: false,
+      make: async () => new File([settings.text], SETTINGS_FILE, { type: 'application/json' }),
+      done: () => (state.settings = settings.fp),
+    });
+  }
+
+  const rtps = await listRtps().catch(() => [] as RtpRecord[]);
+  const kept = (state.rtps ??= {});
+  for (const k of Object.keys(kept) as RtpKind[]) if (!rtps.some((r) => r.kind === k)) delete kept[k];
+  if (opts.bigItems) {
+    for (const r of rtps) {
+      if (kept[r.kind] === r.addedAt && !(opts.exists && !(await opts.exists(rtpFileName(r.kind))))) continue;
+      items.push({ label: RTP_LABELS[r.kind], big: true, make: () => makeRtpBackup(r), done: () => (kept[r.kind] = r.addedAt) });
+    }
+  }
+  return items;
 }
 
 /** Runs `fn` unless a backup is already running here or in another tab. */
@@ -225,34 +348,23 @@ export async function backUpToFolder(opts: { games?: boolean; report?: boolean }
   }
   const result = await exclusive(async () => {
     const state = await readState(FOLDER_STATE_KEY);
-    const games = await listGames();
-    prune(state, games);
+    const items = await planItems(state, { bigItems: opts.games !== false, exists: (name) => fileExists(dir, name) });
     let written = 0;
     const copied: string[] = [];
     try {
-      for (const g of games) {
-        const st = nameFor(state, g);
-        const zipName = `${st.name}.zip`;
-        if (opts.games !== false && (!st.game || !(await fileExists(dir, zipName)))) {
-          // The game zip holds its saves too, so the saves are up to date after it.
-          const fp = await savesFingerprint(g.id);
-          await writeToFolder(dir, await makeGameBackup(g, { fileName: zipName }));
-          st.game = true;
-          st.saves = fp;
+      for (const item of items) {
+        const file = await item.make({});
+        if (file) {
+          await writeToFolder(dir, file);
           written++;
-          copied.push(g.title);
-        } else if (st.game) {
-          const fp = await savesFingerprint(g.id);
-          if (fp !== (st.saves ?? '') && fp !== '') {
-            const file = await savesZip(g, st.name);
-            if (file) {
-              await writeToFolder(dir, file);
-              written++;
-            }
-            st.saves = fp;
-          }
+          if (item.big) copied.push(item.label);
         }
-        if (written) state.lastAt = Date.now();
+        item.done();
+        state.lastAt = Date.now();
+        delete state.error;
+        await putMeta(FOLDER_STATE_KEY, state);
+      }
+      if (!items.length) {
         delete state.error;
         await putMeta(FOLDER_STATE_KEY, state);
       }
@@ -270,7 +382,7 @@ export async function backUpToFolder(opts: { games?: boolean; report?: boolean }
       return written;
     }
     changed();
-    if (copied.length) toast(copied.length === 1 ? `Copied ${copied[0]} to "${dir.name}".` : `Copied ${copied.length} games to "${dir.name}".`);
+    if (copied.length) toast(copied.length === 1 ? `Copied ${copied[0]} to "${dir.name}".` : `Copied ${copied.length} items to "${dir.name}".`);
     else if (opts.report) toast(written ? `Backup updated in "${dir.name}".` : 'Everything is already backed up.');
     return written;
   });
@@ -304,47 +416,31 @@ export function startAutoBackup(): void {
 // ---------------------------------------------------------------------------
 // Reminder mode (no folder access)
 
-/** Days between reminders, 0 for none. */
-export async function reminderDays(): Promise<number> {
-  const v = await getMeta<unknown>(REMIND_KEY).catch(() => undefined);
-  return typeof v === 'number' && REMIND_CHOICES.some(([d]) => d === v) ? v : REMIND_DEFAULT_DAYS;
+/** Whether the library may ask to back up when there are new games or saves ("Don't ask again" turns it off). */
+export async function askToBackUp(): Promise<boolean> {
+  return (await getMeta<unknown>(REMIND_KEY).catch(() => undefined)) !== false;
 }
 
-export async function setReminderDays(days: number): Promise<void> {
-  await putMeta(REMIND_KEY, days);
+export async function setAskToBackUp(on: boolean): Promise<void> {
+  await putMeta(REMIND_KEY, on);
   changed();
-}
-
-interface Pending {
-  games: GameRecord[];
-  saves: GameRecord[];
-}
-
-/** What isn't backed up yet: games never backed up, and games whose saves changed since. */
-async function pendingChanges(state: State, games: GameRecord[]): Promise<Pending> {
-  const out: Pending = { games: [], saves: [] };
-  for (const g of games) {
-    const st = state.games[g.id];
-    if (!st?.game) out.games.push(g);
-    else {
-      const fp = await savesFingerprint(g.id);
-      if (fp !== '' && fp !== (st.saves ?? '')) out.saves.push(g);
-    }
-  }
-  return out;
 }
 
 export interface ReminderInfo {
   /** When something was last backed up, if ever. */
   lastAt?: number;
-  pending: Pending;
+  /** How many games have new files or saves not backed up. */
+  count: number;
+  /** Whether to ask now: there are new games or saves, and it hasn't asked for a week. */
+  ask: boolean;
 }
 
-/** Whether to show the backup reminder now, and what it is about. Null when it isn't due. */
+/**
+ * Where backups can't be automatic: when the last backup was, and whether to
+ * ask now. Null in folder mode, or with no games.
+ */
 export async function reminderDue(now = Date.now()): Promise<ReminderInfo | null> {
   if (canPickFolder()) return null;
-  const days = await reminderDays();
-  if (days === 0) return null;
   const games = await listGames();
   if (games.length === 0) return null;
   const state = await readState(SHARE_STATE_KEY);
@@ -352,16 +448,14 @@ export async function reminderDue(now = Date.now()): Promise<ReminderInfo | null
     // Starts counting from the first time the app has games.
     state.quietSince = now;
     await putMeta(SHARE_STATE_KEY, state);
-    return null;
   }
-  if (now - Math.max(state.quietSince, state.lastAt ?? 0) < days * DAY_MS) return null;
-  prune(state, games);
-  const pending = await pendingChanges(state, games);
-  if (pending.games.length === 0 && pending.saves.length === 0) return null;
-  return { lastAt: state.lastAt, pending };
+  const items = await planItems(state, { bigItems: true });
+  const count = items.filter((i) => i.game).length;
+  const ask = count > 0 && (await askToBackUp()) && now - Math.max(state.quietSince, state.lastAt ?? 0) >= ASK_EVERY_MS;
+  return { lastAt: state.lastAt, count, ask };
 }
 
-/** "Later" on the reminder: quiet until the next one is due. */
+/** "Later" on the question: asks again in a week at the soonest. */
 export async function snoozeReminder(): Promise<void> {
   const state = await readState(SHARE_STATE_KEY);
   state.quietSince = Date.now();
@@ -373,6 +467,7 @@ export async function snoozeReminder(): Promise<void> {
 export async function markGamesBackedUp(games: readonly GameRecord[]): Promise<void> {
   if (canPickFolder()) return;
   const state = await readState(SHARE_STATE_KEY);
+  if (state.quietSince === undefined) state.quietSince = Date.now();
   for (const g of games) {
     const st = nameFor(state, g);
     st.game = true;
@@ -406,12 +501,9 @@ export async function backUpChanges(): Promise<void> {
   if (sharing) return;
   sharing = true;
   try {
-    const games = await listGames();
     const state = await readState(SHARE_STATE_KEY);
-    prune(state, games);
-    const pending = await pendingChanges(state, games);
-    const todo = [...pending.games, ...pending.saves];
-    if (todo.length === 0) {
+    const items = await planItems(state, { bigItems: true });
+    if (items.length === 0) {
       toast('Everything is already backed up.');
       state.lastAt = Date.now();
       await putMeta(SHARE_STATE_KEY, state);
@@ -422,31 +514,16 @@ export async function backUpChanges(): Promise<void> {
     let stop = false;
     const dlg = progressDialog('Backing up', () => (stop = true));
     const files: File[] = [];
-    const after: Array<() => void> = [];
     try {
-      for (const [i, g] of todo.entries()) {
+      for (const [i, item] of items.entries()) {
         if (stop) throw new Error('cancelled');
-        const st = nameFor(state, g);
-        const fp = await savesFingerprint(g.id);
-        const label = todo.length === 1 ? g.title : `${i + 1} of ${todo.length}: ${g.title}`;
-        if (!st.game) {
-          files.push(
-            await makeGameBackup(g, {
-              fileName: `${st.name}.zip`,
-              cancelled: () => stop,
-              onProgress: (p) => dlg.update(label, p.total ? p.done / p.total : null, `${formatBytes(p.done)} of ${formatBytes(p.total)}`),
-            }),
-          );
-          after.push(() => {
-            st.game = true;
-            st.saves = fp;
-          });
-        } else {
-          dlg.update(label, null);
-          const f = await savesZip(g, st.name);
-          if (f) files.push(f);
-          after.push(() => (st.saves = fp));
-        }
+        const label = items.length === 1 ? item.label : `${i + 1} of ${items.length}: ${item.label}`;
+        dlg.update(label, null);
+        const f = await item.make({
+          cancelled: () => stop,
+          onProgress: (done, total) => dlg.update(label, total ? done / total : null, `${formatBytes(done)} of ${formatBytes(total)}`),
+        });
+        if (f) files.push(f);
       }
     } catch (e) {
       dlg.close();
@@ -466,7 +543,7 @@ export async function backUpChanges(): Promise<void> {
     );
     if (!ok) return;
     if (!(await shareFiles(files))) return;
-    for (const fn of after) fn();
+    for (const item of items) item.done();
     state.lastAt = Date.now();
     await putMeta(SHARE_STATE_KEY, state);
     changed();
@@ -499,16 +576,4 @@ async function shareFiles(files: File[]): Promise<boolean> {
     await new Promise((r) => setTimeout(r, 400));
   }
   return true;
-}
-
-/** "3 days ago", "today", for "Last backup". */
-export function agoText(at: number | undefined, now = Date.now()): string {
-  if (!at) return 'never';
-  const mins = Math.round((now - at) / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins} min ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
-  const days = Math.round(hours / 24);
-  return `${days} day${days === 1 ? '' : 's'} ago`;
 }
