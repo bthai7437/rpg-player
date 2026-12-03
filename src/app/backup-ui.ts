@@ -1,6 +1,7 @@
 /** "Back up game" and "Back up all games": making the zips and handing them over. */
 import type { GameRecord } from '../shared/types';
 import { ZipCancelled } from '../shared/zip-writer';
+import { markGamesBackedUp } from './auto-backup';
 import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { formatBytes, isIOS } from './dom';
 import { backupFileNames, canPickFolder, makeGameBackup, pickBackupFolder, writeToFolder } from './game-backup';
@@ -97,7 +98,9 @@ async function toShareSheet(games: GameRecord[]): Promise<void> {
       : `${what}. To restore, add the file with Add game.`,
     isIOS ? 'Save' : 'Download',
   );
-  if (ok) await shareOrDownloadAll(files);
+  if (!ok) return;
+  await shareOrDownloadAll(files);
+  await markGamesBackedUp(games).catch(() => {});
 }
 
 /** Opens the share sheet with all the files, or downloads them one by one. */

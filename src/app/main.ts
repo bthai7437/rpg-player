@@ -1,4 +1,5 @@
 import './styles.css';
+import { startAutoBackup } from './auto-backup';
 import { h } from './dom';
 import { sweepUnfinishedImports } from './importer';
 import { libraryView } from './library';
@@ -29,6 +30,7 @@ if (!window.isSecureContext) {
   startServiceWorker().catch((e) => console.error('Service worker failed', e));
   // Clear out games whose import was interrupted (e.g. the phone closed the app).
   setTimeout(() => void sweepUnfinishedImports().catch((e) => console.warn('Cleanup failed', e)), 3000);
+  startAutoBackup();
   startRouter(app, [
     [/^\/?$/, libraryView],
     [/^\/play\/([\w-]+)$/, playerView],

@@ -73,6 +73,14 @@ p { margin: 0 0 10px; }
   padding: 12px 14px; margin-bottom: 14px; color: var(--muted); font-size: 14px;
 }
 .hint svg { flex: none; margin-top: 2px; color: var(--accent); }
+.backup-hint { align-items: center; flex-wrap: wrap; }
+.backup-hint span { flex: 1 1 220px; }
+.backup-hint .btn { min-height: 36px; padding: 0 14px; font-size: 14px; }
+.auto-backup { margin-top: 16px; }
+.auto-backup h3 { font-size: 16px; margin: 0 0 6px; }
+.auto-backup .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.auto-backup label { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+.auto-backup select { min-height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); font-size: 15px; }
 
 /* ---------- library grid ---------- */
 
@@ -323,3 +331,4 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 /* Settings: licence credits, folded away */
 .licences summary { cursor: pointer; color: var(--text); margin-bottom: 8px; }
 .licences p { margin-top: 8px; }
+.error-text { color: var(--danger); }
