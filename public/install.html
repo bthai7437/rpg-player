@@ -47,6 +47,8 @@
   section { scroll-margin-top: 16px; }
   section.mine h2::after { content: " (this device)"; color: #9aa3b2; font-weight: 400; font-size: 15px; }
   .note { color: #9aa3b2; font-size: 15px; }
+  .callout { background: rgba(232, 178, 74, 0.12); border: 1px solid rgba(232, 178, 74, 0.5); border-left: 4px solid #e8b24a; border-radius: 12px; padding: 4px 16px; margin: 24px 0; }
+  .callout h2 { color: #e8b24a; }
   a { color: #e8b24a; }
   .btn {
     display: inline-block; margin-top: 8px; padding: 12px 20px; border-radius: 12px;
@@ -115,8 +117,13 @@
   <h2>RTP</h2>
   <p>If a game needs the RTP, zip the RTP folder on your PC and add it in <strong>Settings &gt; RTPs</strong>.</p>
 
-  <h2>Back up saves</h2>
-  <p>Removing the app deletes your games and saves. To back up, tap <strong>⋯</strong> next to a game, then <strong>Back up saves</strong>.</p>
+  <section class="callout" id="backup">
+    <h2>Keep your saves safe</h2>
+    <p><strong>Your games and saves live only in the app.</strong> Deleting the app, or clearing the browser's data, deletes them.</p>
+    <p><strong>iPhone:</strong> apps can't save files by themselves. Now and then, tap <strong>Back up</strong> in the library, then <strong>Save to Files</strong>, and pick a folder in iCloud Drive (choose Replace if asked).</p>
+    <p><strong>Chrome or Edge on a computer:</strong> in <strong>Settings &gt; Automatic backup</strong>, pick a folder once. The app copies everything there by itself.</p>
+    <p>To get everything back: <strong>Settings &gt; Restore from backup</strong>.</p>
+  </section>
 
   <a class="btn" href="/">Open RPG Player</a>
 

@@ -1,7 +1,10 @@
 /** Settings and information: storage space, protection from clearing, version, credits. */
 import { listGames } from '../shared/db';
 import { listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
+import { backupWhy, backUpChanges, backUpToFolder, folderStatus, linkFolder, onAutoBackupChange, askToBackUp, resumeFolder, setAskToBackUp, unlinkFolder } from './auto-backup';
+import { agoText } from '../shared/backup-files';
 import { backUpGames } from './backup-ui';
+import { restoreFromBackup } from './restore-all';
 import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { canPickFolder } from './game-backup';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
@@ -13,11 +16,13 @@ import { workerInfo } from './sw-client';
 /** Where the app's source code is published (the GNU GPL asks for it to be easy to find). */
 const SOURCE_URL = 'https://github.com/bthai7437/rpg-player';
 
-export function settingsView(root: HTMLElement): void {
+export function settingsView(root: HTMLElement): () => void {
   const storage = h('dl', { class: 'info' }, h('dt', null, 'Space used'), h('dd', null, '…'));
   const appInfo = h('dl', { class: 'info' }, h('dt', null, 'Version'), h('dd', null, '…'));
   const protect = h('div');
   const rtpList = h('div');
+  const auto = h('div', { class: 'auto-backup' });
+  const stopAuto = onAutoBackupChange(() => void renderAuto());
 
   root.append(
     h(
@@ -49,6 +54,7 @@ export function settingsView(root: HTMLElement): void {
         'section',
         null,
         h('h2', null, 'Backups'),
+        backupWhy(),
         h(
           'p',
           { class: 'small' },
@@ -68,6 +74,10 @@ export function settingsView(root: HTMLElement): void {
           },
           'Back up all games',
         ),
+        auto,
+        h('h3', { class: 'restore-heading' }, 'Restore'),
+        h('p', { class: 'small' }, canPickFolder() ? 'Puts back everything from a backup folder: games, saves, RTPs and app settings. Games already in the app are left as they are.' : 'Pick all the files in your backup folder to put back games, saves, RTPs and app settings. Games already in the app are left as they are.'),
+        h('button', { class: 'btn secondary', onClick: () => void restoreFromBackup() }, 'Restore from backup'),
       ),
       h(
         'section',
@@ -165,6 +175,7 @@ export function settingsView(root: HTMLElement): void {
       ...(est?.quota ? [h('dt', null, 'Space available to the app'), h('dd', null, formatBytes(est.quota))] : []),
     );
     await renderProtect();
+    await renderAuto();
     await renderRtps();
     const info = await workerInfo();
     appInfo.replaceChildren(
@@ -174,6 +185,80 @@ export function settingsView(root: HTMLElement): void {
       h('dd', null, info ? (info.relay ? 'through the app window (fallback)' : 'direct') : '—'),
     );
   })();
+
+  return stopAuto;
+
+  async function renderAuto() {
+    if (canPickFolder()) {
+      const st = await folderStatus();
+      const intro = h('p', { class: 'small' }, 'Keeps a copy of everything in the app in a folder on this computer: games, saves, RTPs and settings. Each game is copied once. Saves are copied within about a minute of each save. Old copies are replaced, so the folder doesn\'t fill up.');
+      if (!st.folder) {
+        auto.replaceChildren(
+          h('h3', null, 'Automatic backup'),
+          intro,
+          h('div', { class: 'buttons' }, h('button', { class: 'btn primary', onClick: () => void linkFolder().catch((e) => alertDialog("Couldn't open that folder", (e as Error).message)) }, 'Choose a folder')),
+        );
+        return;
+      }
+      const paused = st.permission !== 'granted';
+      auto.replaceChildren(
+        h('h3', null, 'Automatic backup'),
+        h(
+          'dl',
+          { class: 'info' },
+          h('dt', null, 'Folder'),
+          h('dd', null, st.folder),
+          h('dt', null, 'Last backup'),
+          h('dd', null, paused ? 'paused' : agoText(st.lastAt)),
+        ),
+        paused ? h('p', { class: 'small' }, 'The browser needs your OK to use this folder again.') : '',
+        st.error ? h('p', { class: 'small error-text' }, st.error) : '',
+        h(
+          'div',
+          { class: 'buttons' },
+          paused
+            ? h('button', { class: 'btn primary', onClick: () => void resumeFolder() }, 'Allow')
+            : h(
+                'button',
+                {
+                  class: 'btn primary',
+                  onClick: async () => {
+                    const n = await backUpToFolder({ games: true, report: true });
+                    if (n === null) toast('A backup is already running.');
+                  },
+                },
+                'Back up now',
+              ),
+          h('button', { class: 'btn secondary', onClick: () => void linkFolder().catch((e) => alertDialog("Couldn't open that folder", (e as Error).message)) }, 'Change folder'),
+          h(
+            'button',
+            {
+              class: 'btn secondary',
+              onClick: async () => {
+                if (await confirmDialog('Turn off automatic backup?', `Files already in "${st.folder}" stay there.`, 'Turn off')) await unlinkFolder();
+              },
+            },
+            'Turn off',
+          ),
+        ),
+      );
+      return;
+    }
+    const ask = await askToBackUp();
+    const box = h('input', { type: 'checkbox', checked: ask, onChange: () => void setAskToBackUp(box.checked) });
+    auto.replaceChildren(
+      h('h3', null, 'Backup reminder'),
+      h(
+        'p',
+        { class: 'small' },
+        isIOS
+          ? 'iPhone doesn\'t let apps save files on their own. The library shows when you last backed up, with a Back up link that saves new games, changed saves, RTPs and settings to Files. Each file keeps the same name, so choose Replace and old copies don\'t pile up.'
+          : 'This browser doesn\'t let apps save files on their own. The library shows when you last backed up, with a Back up link that saves new games, changed saves, RTPs and settings.',
+      ),
+      h('label', null, box, h('span', null, 'Ask me when there are new saves (at most once a week)')),
+      h('div', { class: 'buttons' }, h('button', { class: 'btn secondary', onClick: () => void backUpChanges() }, 'Back up changes')),
+    );
+  }
 
   async function renderRtps() {
     const have = await listRtps().catch(() => [] as RtpRecord[]);

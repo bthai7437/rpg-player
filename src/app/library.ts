@@ -3,6 +3,8 @@ import { encodingLabel, TEXT_ENCODINGS } from '../runtime/easyrpg/game-info';
 import { getRgssGameReady } from '../runtime/rgss/prepare';
 import { getSaves, listGames, putGame } from '../shared/db';
 import { ENGINE_LABELS, isRgss, type GameRecord } from '../shared/types';
+import { autoBackupSoon, backUpChanges, folderStatus, markSavesBackedUp, onAutoBackupChange, reminderDue, resumeFolder, firstGameNote, setAskToBackUp, showBackupWhy, snoozeReminder } from './auto-backup';
+import { agoText } from '../shared/backup-files';
 import { backUpGames } from './backup-ui';
 import { coverUrl, upgradeCovers } from './covers';
 import { actionSheet, alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
@@ -43,6 +45,8 @@ export function libraryView(root: HTMLElement): () => void {
   const urls: string[] = [];
   let disposed = false;
   const grid = h('div', { class: 'grid' });
+  const banner = h('div');
+  const stopBanner = backupBanner(banner);
   const fileInput = h('input', {
     type: 'file',
     accept: pickerAccept(GAME_ARCHIVES),
@@ -66,6 +70,7 @@ export function libraryView(root: HTMLElement): () => void {
       h('button', { class: 'icon-btn', 'aria-label': 'Settings', onClick: () => navigate('/settings') }, icon('gear')),
     ),
     installHint(),
+    banner,
     h(
       'div',
       { class: 'toolbar' },
@@ -148,8 +153,65 @@ export function libraryView(root: HTMLElement): () => void {
 
   return () => {
     disposed = true;
+    stopBanner();
     for (const u of urls) URL.revokeObjectURL(u);
   };
+}
+
+/**
+ * A line above the games about backups: "paused" when the browser needs an OK
+ * to keep writing to the backup folder, or the weekly reminder where backups
+ * can't be automatic. Empty otherwise.
+ */
+function backupBanner(el: HTMLElement): () => void {
+  let gen = 0;
+  const render = async () => {
+    const my = ++gen;
+    const folder = await folderStatus().catch(() => null);
+    if (my !== gen) return;
+    if (folder?.folder && folder.permission !== 'granted') {
+      el.replaceChildren(
+        h(
+          'div',
+          { class: 'hint backup-hint' },
+          icon('save', 18),
+          h('span', null, `Automatic backup is paused. Allow the app to use "${folder.folder}" again.`),
+          h('button', { class: 'btn secondary', onClick: () => void resumeFolder() }, 'Allow'),
+        ),
+      );
+      return;
+    }
+    const due = await reminderDue().catch(() => null);
+    if (my !== gen) return;
+    if (!due) return void el.replaceChildren();
+    if (due.ask) {
+      el.replaceChildren(
+        h(
+          'div',
+          { class: 'hint backup-hint' },
+          icon('save', 18),
+          h('span', null, h('strong', null, 'Back up now? '), due.lastAt ? `You have new saves since your last backup (${agoText(due.lastAt)}).` : 'Your games and saves aren\'t backed up yet.', ' ', h('button', { class: 'link-btn', onClick: () => void showBackupWhy() }, 'Why?')),
+          h('button', { class: 'btn primary', onClick: () => void backUpChanges() }, 'Back up'),
+          h('button', { class: 'btn secondary', onClick: () => void snoozeReminder() }, 'Later'),
+          h('button', { class: 'btn secondary', onClick: () => void setAskToBackUp(false).then(() => toast('Won\'t ask again. You can turn it back on in Settings.')) }, "Don't ask again"),
+        ),
+      );
+      return;
+    }
+    el.replaceChildren(
+      h(
+        'p',
+        { class: `backup-line${due.count ? ' due' : ''}` },
+        icon('save', 16),
+        ` Last backup: ${agoText(due.lastAt)}. `,
+        h('button', { class: 'link-btn', onClick: () => void backUpChanges() }, 'Back up'),
+        ' · ',
+        h('button', { class: 'link-btn', onClick: () => void showBackupWhy() }, 'Why?'),
+      ),
+    );
+  };
+  void render();
+  return onAutoBackupChange(() => void render());
 }
 
 function installHint(): Node | null {
@@ -212,11 +274,13 @@ export async function addGame(file: File, refresh: () => Promise<void> | void, c
           ? `. ${n} save${n === 1 ? '' : 's'} from the PC version came with it`
           : '';
     toast(`Added ${out.game.title}${extra}.`);
+    autoBackupSoon();
     // XP, VX and VX Ace: the engine and RTP from the PC now, so the game can start offline.
     if (isRgss(out.game.engine)) void getRgssGameReady(out.game);
     if (out.result.warnings.length) {
       await alertDialog('Added, with notes', h('ul', { class: 'notes' }, ...out.result.warnings.map((w) => h('li', null, w))));
     }
+    await firstGameNote().catch(() => {});
     return true;
   } catch (e) {
     dlg.close();
@@ -350,7 +414,9 @@ async function backup(g: GameRecord) {
     `"${file.name}" holds all saves for this game. It also works with the PC version (copy the ${g.engine === 'rm2k' ? '.lsd files' : isRgss(g.engine) ? 'Save files' : 'save folder'} inside it into the game's folder).`,
     isIOS ? 'Save or share' : 'Download',
   );
-  if (ok) await shareOrDownload(file);
+  if (!ok) return;
+  await shareOrDownload(file);
+  await markSavesBackedUp(g).catch(() => {});
 }
 
 function pickRestore(g: GameRecord) {

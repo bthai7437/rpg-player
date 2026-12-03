@@ -73,6 +73,27 @@ p { margin: 0 0 10px; }
   padding: 12px 14px; margin-bottom: 14px; color: var(--muted); font-size: 14px;
 }
 .hint svg { flex: none; margin-top: 2px; color: var(--accent); }
+.backup-hint { align-items: center; flex-wrap: wrap; }
+.backup-hint span { flex: 1 1 220px; }
+.backup-hint .btn { min-height: 36px; padding: 0 14px; font-size: 14px; }
+.auto-backup { margin-top: 16px; }
+.restore-heading { font-size: 16px; margin: 18px 0 6px; }
+.auto-backup h3 { font-size: 16px; margin: 0 0 6px; }
+.auto-backup .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.auto-backup label { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+.auto-backup input[type=checkbox] { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
+.backup-line { margin: -4px 0 12px; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.backup-line svg { color: var(--muted); margin-right: 4px; }
+.backup-line.due { color: var(--accent); }
+.backup-line.due svg { color: var(--accent); }
+.backup-hint { border-color: var(--accent); border-left-width: 4px; color: var(--text); }
+.callout {
+  background: rgba(232, 178, 74, 0.12); border: 1px solid rgba(232, 178, 74, 0.5); border-left: 4px solid var(--accent);
+  border-radius: 10px; padding: 10px 14px; color: var(--text); font-size: 15px;
+}
+.callout p, .callout li { margin: 6px 0; color: var(--text); }
+.callout ol { margin: 6px 0; padding-left: 22px; }
+.link-btn { background: none; border: 0; padding: 4px 2px; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* ---------- library grid ---------- */
 
@@ -323,3 +344,4 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 /* Settings: licence credits, folded away */
 .licences summary { cursor: pointer; color: var(--text); margin-bottom: 8px; }
 .licences p { margin-top: 8px; }
+.error-text { color: var(--danger); }

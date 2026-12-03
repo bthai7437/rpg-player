@@ -110,18 +110,25 @@ On a computer, the game's normal keyboard controls work.
 
 ## Keep your saves safe
 
-Your games and saves live only in the app on that device. **Deleting the app from
-your Home Screen deletes its games and saves**. If you play in a browser tab,
-clearing that browser's website data deletes them.
+> [!IMPORTANT]
+> **Your games and saves live only in the app on that device.** Deleting the app
+> from your Home Screen, or clearing the browser's website data, deletes them.
+> On iPhone, apps can't save files by themselves, so back up now and then:
+> tap **Back up** in the library, then **Save to Files**, and pick a folder in
+> iCloud Drive (choose Replace if asked).
 
-- **Back up whole games:** tap **⋯** next to a game, then **Back up game**, or
-  use **Settings > Back up all games**. Each game becomes a zip with its saves
-  and settings. On iPhone, tap **Save to Files** and pick a folder. In Chrome or
-  Edge on a computer or Android, you pick a folder and the zips go straight in.
-  To bring a game back, add its zip with **Add game** (you can pick several).
-- **Back up saves now and then:** tap **⋯** next to a game, then **Back up
-  saves**. You get a zip you can keep in Files or iCloud Drive. Use **Restore
-  saves…** to bring it back, or to load save files from the PC version. The backup also works with the PC version of the game.
+- **Automatic backup (Chrome or Edge on a computer):** in **Settings > Automatic
+  backup**, pick a folder once. The app keeps a copy of every game, its saves,
+  your RTPs and app settings there. Saves are copied within about a minute.
+  Each file keeps the same name, so the folder doesn't fill up.
+- **Everywhere else (iPhone, Safari, Firefox):** the library shows **Last
+  backup: …** with a **Back up** link. When there are new saves, it asks (at
+  most once a week, never during play). **Don't ask again** stops that.
+- **Restore everything:** **Settings > Restore from backup**, then pick the
+  backup folder (on iPhone, pick all the files in it). Games already in the app
+  are left as they are.
+- **One game:** tap **⋯** next to a game for **Back up game**, **Back up
+  saves** or **Restore saves…** (which also loads save files from the PC version).
 - **Settings > Protect my games** asks the device not to clear the app's storage
   when space runs low.
 
