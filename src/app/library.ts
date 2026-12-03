@@ -141,7 +141,8 @@ export function libraryView(root: HTMLElement): () => void {
   }
 
   void refresh();
-  if (LOCAL_TEST_HOSTS.has(location.hostname) && new URLSearchParams(location.search).has('dev')) exposeDevTools(refresh);
+  // Left out of built copies altogether: __DEV_TOOLS__ is false there, so the bundler drops this and exposeDevTools.
+  if (__DEV_TOOLS__ && LOCAL_TEST_HOSTS.has(location.hostname) && new URLSearchParams(location.search).has('dev')) exposeDevTools(refresh);
 
   return () => {
     disposed = true;
@@ -158,7 +159,7 @@ function installHint(): Node | null {
     h(
       'span',
       null,
-      'For the best experience, add RPG Player to your Home Screen: in your browser, open the Share menu, then tap "Add to Home Screen". Games and saves added there stay separate from your browser tabs. ',
+      'For the best experience, add RPG Player to your Home Screen: in your browser, open the Share menu, then tap "Add to Home Screen". Games and saves added there stay separate from your browser tabs, and are kept: in a Safari tab, iPhone can clear a site\'s games and saves after about a week without a visit. ',
       h('a', { href: '/install.html' }, 'How to install'),
     ),
   );
@@ -356,6 +357,13 @@ async function info(g: GameRecord) {
  * the public site or the home server.
  */
 const LOCAL_TEST_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Whether this copy of the app has the test hooks at all (set in vite.config.ts):
+ * only "npm run dev", or a copy built for testing with VITE_DEV_TOOLS=1 (never
+ * deploy that one).
+ */
+declare const __DEV_TOOLS__: boolean;
 
 /** Test hooks for scripts that drive a local copy of the app (see LOCAL_TEST_HOSTS). */
 function exposeDevTools(refresh: () => Promise<void>) {

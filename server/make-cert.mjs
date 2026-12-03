@@ -13,7 +13,7 @@
 //
 // Usage: node server/make-cert.mjs [--force-server]
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -133,9 +133,26 @@ function serverCertStale(openssl, names) {
   }
 }
 
+/**
+ * Keeps the private keys to this user. On a Mac or Linux PC shared with other
+ * people, anyone who could read them could make certificates the phone trusts.
+ * (Windows ignores these modes; there the user's folder permissions apply.)
+ */
+function lockKeys() {
+  try {
+    chmodSync(CERT_DIR, 0o700);
+    for (const name of ['intermediate.key', 'server.key']) {
+      if (existsSync(p(name))) chmodSync(p(name), 0o600);
+    }
+  } catch {
+    // a file system without modes
+  }
+}
+
 export function ensureCertificates({ forceServer = false } = {}) {
   const openssl = findOpenSSL();
   const madeCA = ensureCA(openssl);
+  lockKeys();
   const names = serverNames();
   if (!madeCA && !forceServer && !serverCertStale(openssl, names)) return { names, madeCA, madeServer: false };
 
@@ -169,6 +186,7 @@ export function ensureCertificates({ forceServer = false } = {}) {
   writeFileSync(p('server.crt'), readFileSync(p('server-leaf.crt'), 'utf8') + readFileSync(p('intermediate.crt'), 'utf8'));
   writeFileSync(p('server-names.json'), JSON.stringify([...names.dns, ...names.ips]));
   rmSync(p('server.csr'), { force: true });
+  lockKeys();
   return { names, madeCA, madeServer: true };
 }
 

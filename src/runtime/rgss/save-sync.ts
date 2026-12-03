@@ -38,6 +38,10 @@ export class SaveSync {
   private readonly known = new Map<string, Known>();
   private busy = false;
   private again = false;
+  /** A folder couldn't be read during the walk under way. */
+  private walkFailed = false;
+  /** How many syncs in a row each known save's file has been missing. */
+  private readonly missed = new Map<string, number>();
 
   constructor(
     private readonly fs: EmscriptenFS,
@@ -72,7 +76,8 @@ export class SaveSync {
   moveTo(dir: string): void {
     if (dir === this.dir) return;
     this.fs.mkdirTree(dir);
-    for (const rel of this.known.keys()) {
+    const stayed: string[] = [];
+    for (const rel of [...this.known.keys()]) {
       const to = `${dir}/${rel}`;
       try {
         if (this.fs.findObject(to)) continue; // the engine already has one there
@@ -80,8 +85,12 @@ export class SaveSync {
         this.fs.rename(`${this.dir}/${rel}`, to);
       } catch (e) {
         console.warn('Could not move a save', rel, e);
+        // It stayed behind, where sync() no longer looks. Forgotten here, so
+        // sync() doesn't take "not in the folder" as "deleted" and remove the stored copy.
+        stayed.push(rel);
       }
     }
+    for (const rel of stayed) this.known.delete(rel);
     this.dir = dir;
   }
 
@@ -91,6 +100,7 @@ export class SaveSync {
     try {
       names = this.fs.readdir(full);
     } catch {
+      this.walkFailed = true;
       return;
     }
     for (const name of names) {
@@ -122,6 +132,7 @@ export class SaveSync {
         const seen = new Set<string>();
         const now = Date.now() / 1000;
         const updates: Array<[string, Known]> = [];
+        this.walkFailed = false;
         this.walk('', (rel, full) => {
           seen.add(rel);
           const st = this.fs.stat(full);
@@ -136,13 +147,25 @@ export class SaveSync {
           updates.push([rel, { size: data.length, mtime: st.mtime, crc }]);
           changes.push({ area: 'fs', key: SAVE_KEY_PREFIX + rel, entry: { v: data.slice(), t: Date.now() } });
         });
+        // A stored save is removed only when its file is really gone: not when a
+        // folder couldn't be read this time, and only once it was missing twice in a row.
+        const gone: string[] = [];
         for (const rel of this.known.keys()) {
-          if (!seen.has(rel)) changes.push({ area: 'fs', key: SAVE_KEY_PREFIX + rel, entry: null });
+          if (seen.has(rel)) this.missed.delete(rel);
+          else if (!this.walkFailed) {
+            const times = (this.missed.get(rel) ?? 0) + 1;
+            if (times >= 2) gone.push(rel);
+            else this.missed.set(rel, times);
+          }
         }
+        for (const rel of gone) changes.push({ area: 'fs', key: SAVE_KEY_PREFIX + rel, entry: null });
         if (changes.length === 0) break;
         await applySaveChanges(this.gameId, changes);
         for (const [rel, k] of updates) this.known.set(rel, k);
-        for (const rel of [...this.known.keys()]) if (!seen.has(rel)) this.known.delete(rel);
+        for (const rel of gone) {
+          this.known.delete(rel);
+          this.missed.delete(rel);
+        }
         stored += changes.length;
       } while (this.again);
       return stored;

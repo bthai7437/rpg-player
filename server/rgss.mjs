@@ -16,10 +16,11 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, statSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
+import { SITE_HEADERS, pipeFile } from './headers.mjs';
 
 const ISOLATION = {
   'Cross-Origin-Opener-Policy': 'same-origin',
@@ -28,7 +29,9 @@ const ISOLATION = {
 };
 const NO_CACHE = { ...ISOLATION, 'Cache-Control': 'no-cache' };
 const TYPES = { '.wasm': 'application/wasm', '.js': 'text/javascript; charset=utf-8' };
-const cacheDir = path.join(os.tmpdir(), 'rpg-player-rgss');
+// Next to the app, not in the shared temp folder: on a PC with several users,
+// another user could otherwise leave files there for this server to send.
+const cacheDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.cache', 'rgss');
 
 /** Paths this module answers. */
 export function isRgssPath(urlPath) {
@@ -39,7 +42,7 @@ export async function serveRgss(req, res, urlPath, { root, dist, sendFile, notFo
   try {
     if (urlPath === '/rgss') {
       const query = (req.url ?? '').includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
-      res.writeHead(301, { Location: `/rgss/${query}`, ...ISOLATION });
+      res.writeHead(301, { Location: `/rgss/${query}`, ...SITE_HEADERS, ...ISOLATION });
       return res.end();
     }
     if (urlPath.startsWith('/rgss-rtp/')) return await serveRtp(req, res, urlPath.slice('/rgss-rtp/'.length), { root, sendFile });
@@ -54,7 +57,7 @@ export async function serveRgss(req, res, urlPath, { root, dist, sendFile, notFo
   } catch (e) {
     console.error(`  ${new Date().toLocaleTimeString()}  ${urlPath}: ${e?.message ?? e}`);
     if (!res.headersSent) {
-      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8', ...SITE_HEADERS });
       res.end(String(e?.message ?? e));
     } else res.destroy();
   }
@@ -107,11 +110,11 @@ async function sendGzipped(req, res, file) {
     'Content-Encoding': 'gzip',
     'Content-Length': st.size,
     Vary: 'Accept-Encoding',
-    'X-Content-Type-Options': 'nosniff',
+    ...SITE_HEADERS,
     ...NO_CACHE,
   });
   if (req.method === 'HEAD') return res.end();
-  createReadStream(gz).pipe(res);
+  pipeFile(createReadStream(gz), res);
 }
 
 // ---- RTPs ----
@@ -138,7 +141,7 @@ async function serveRtp(req, res, name, { root, sendFile }) {
 }
 
 function rtpMissing(res, text) {
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...ISOLATION });
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SITE_HEADERS, ...ISOLATION });
   res.end(text);
 }
 

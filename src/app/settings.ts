@@ -209,7 +209,7 @@ export function settingsView(root: HTMLElement): void {
       { class: 'small' },
       persisted
         ? 'Your games are protected: the browser should not clear them to free up space. Keep save backups anyway, and on iPhone play from the Home Screen app (browser tabs keep their own, separate storage).'
-        : 'The browser may clear the app\'s storage if the device runs low on space. Ask it to keep your games:',
+        : 'The browser may clear the app\'s storage if the device runs low on space. On iPhone, Safari can also clear a site\'s games and saves after about a week without a visit, unless the app is on the Home Screen. Ask it to keep your games:',
     );
     if (persisted) {
       protect.replaceChildren(note);

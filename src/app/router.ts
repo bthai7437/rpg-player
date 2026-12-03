@@ -38,7 +38,13 @@ function render() {
   for (const [re, view] of routes) {
     const m = re.exec(path);
     if (m) {
-      cleanup = view(root, m.slice(1).map(decodeURIComponent)) || null;
+      let params: string[];
+      try {
+        params = m.slice(1).map(decodeURIComponent);
+      } catch {
+        break; // a mangled address: back to the library
+      }
+      cleanup = view(root, params) || null;
       return;
     }
   }

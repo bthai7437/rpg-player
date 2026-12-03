@@ -4,13 +4,13 @@ import { pcServesRgss, rgssPageUrl } from '../runtime/rgss/launch';
 import { blockNativeZoom } from '../runtime/zoom-guard';
 import { getGame, getMeta, putMeta } from '../shared/db';
 import { isRgss, type GameRecord } from '../shared/types';
-import { actionSheet, alertDialog, toast } from './dialogs';
+import { actionSheet, alertDialog, dismissModals, toast } from './dialogs';
 import { h, icon, isIOS } from './dom';
 import { controllerDialog, startGamepads, type GamepadInput } from './gamepad';
 import { createPinchZoom, type PinchZoom } from './pinch-zoom';
 import { navigate } from './router';
 import { onMissingFile, serviceWorkerReady, setUpdatePromptSuppressed } from './sw-client';
-import { createTouchControls, disposeTouchControls, editTouchControls, type TouchLayout } from './touch-controls';
+import { createTouchControls, disposeTouchControls, editTouchControls, isEditingTouchControls, type TouchLayout } from './touch-controls';
 
 interface GameMessage {
   source: 'rpgp-game';
@@ -46,6 +46,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
   const errors: string[] = [];
   const missing: string[] = [];
   let errorToastShown = false;
+  let lastSaveErrorToast = 0;
 
   const api = (): ShimApi | undefined => {
     try {
@@ -72,14 +73,20 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
       offerLink(m.url ?? '');
     } else if (m.type === 'missing') {
       if (m.path && !missing.includes(m.path)) missing.push(m.path);
-    } else if (m.type === 'error' || m.type === 'save-error') {
+    } else if (m.type === 'save-error') {
+      // Always shown (at most every 20 seconds): a save that didn't land must not go unnoticed
+      // because the game reported some other error earlier.
+      errors.push(`Saving failed: ${m.message ?? 'Unknown error'}`);
+      const now = Date.now();
+      if (now - lastSaveErrorToast > 20_000) {
+        lastSaveErrorToast = now;
+        toast(`Saving failed: ${m.message ?? 'Unknown error'}`, { error: true, action: { label: 'Details', onClick: showProblems } });
+      }
+    } else if (m.type === 'error') {
       errors.push(m.message ?? 'Unknown error');
       if (!errorToastShown) {
         errorToastShown = true;
-        toast(m.type === 'save-error' ? `Saving failed: ${m.message}` : 'The game reported an error.', {
-          error: true,
-          action: { label: 'Details', onClick: showProblems },
-        });
+        toast('The game reported an error.', { error: true, action: { label: 'Details', onClick: showProblems } });
       }
     }
   };
@@ -111,7 +118,13 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
   const lockScreen = async () => {
     try {
       if (document.visibilityState === 'visible' && 'wakeLock' in navigator) {
-        wakeLock = await navigator.wakeLock.request('screen');
+        const lock = await navigator.wakeLock.request('screen');
+        // Left the game while the browser was answering: let the screen sleep again.
+        if (disposed) void lock.release().catch(() => {});
+        else {
+          void wakeLock?.release().catch(() => {});
+          wakeLock = lock;
+        }
       }
     } catch {
       // not allowed right now; fine
@@ -132,8 +145,8 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
       return;
     }
     if (isRgss(game.engine)) {
-      // XP, VX and VX Ace games have their own page, which comes from the PC.
-      stage.replaceChildren(h('div', { class: 'player-loading' }, 'Connecting to your PC…'));
+      // XP, VX and VX Ace games have their own page (the app keeps a copy for offline use).
+      stage.replaceChildren(h('div', { class: 'player-loading' }, 'Opening the game…'));
       if (await pcServesRgss()) {
         if (!disposed) location.replace(rgssPageUrl(game.id));
         return;
@@ -143,8 +156,8 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
         h(
           'div',
           { class: 'player-loading' },
-          h('p', null, 'RPG Maker XP, VX and VX Ace games play through RPG Player on your PC, and it did not answer.'),
-          h('p', { class: 'small' }, 'Start RPG Player on the PC and keep this device on the same Wi-Fi, then try again.'),
+          h('p', null, "The page for RPG Maker XP, VX and VX Ace games didn't open."),
+          h('p', { class: 'small' }, 'Check that this device is online (or, at home, that RPG Player is running on the PC), then try again. Once it has opened, these games play offline too.'),
           h('button', { class: 'btn primary', onClick: () => location.reload() }, 'Try again'),
           h('button', { class: 'btn secondary', onClick: () => navigate('/', true) }, 'Back to library'),
         ),
@@ -171,6 +184,11 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
       src: `/play/${game.id}/${game.entry.split('/').map(encodeURIComponent).join('/')}`,
       title: game.title,
       allow: 'autoplay; fullscreen; gamepad; screen-wake-lock',
+      // No "allow-top-navigation" or "allow-popups": the game can't send this window to
+      // another site or open one, the two ways left to carry data out past its
+      // Content Security Policy. Not a wall (games share the app's address and can
+      // reach this window), but it stops the direct routes.
+      sandbox: 'allow-scripts allow-same-origin allow-modals allow-pointer-lock allow-orientation-lock',
     });
     const menuBtn = h('button', { class: 'player-menu-btn', 'aria-label': 'Game menu', onClick: () => openMenu(game) }, icon('menu', 20));
     stage.replaceChildren(frame, menuBtn);
@@ -223,6 +241,8 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
 
   /** With a controller in use the touch controls only get in the way: they hide until it goes. */
   function controllerConnected(on: boolean) {
+    // Not while the player is adjusting them: hiding them would throw the changes away.
+    if (on && controls && isEditingTouchControls(controls)) return;
     if (on && controls) {
       toggleControls(false);
       padHidControls = true;
@@ -298,6 +318,8 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     zoom?.dispose();
     unblockZoom();
     void wakeLock?.release().catch(() => {});
+    // The game's menu or a message about it must not stay over the library.
+    dismissModals();
     if (frame) frame.src = 'about:blank';
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     document.body.classList.remove('playing');

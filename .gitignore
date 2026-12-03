@@ -14,3 +14,5 @@ docs/xp-vx-spike/
 tools/mkxp-test/
 # Cloudflare wrangler's local files
 .wrangler/
+# The home server's cache (gzipped engine, packed RTPs)
+.cache/

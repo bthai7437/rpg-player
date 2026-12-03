@@ -7,12 +7,13 @@
 //                                  this PC; also serves test-games/ at /__test__/.
 //
 // Only Node's built-in modules (plus qrcode for the terminal QR code).
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
+import { PERMISSIONS_POLICY, SITE_HEADERS, pipeFile } from './headers.mjs';
 import { CERT_DIR, ensureCertificates } from './make-cert.mjs';
 import { isRgssPath, serveRgss } from './rgss.mjs';
 
@@ -46,6 +47,9 @@ const MIME = {
   '.crt': 'application/x-x509-ca-cert',
 };
 
+/** For the "Starting…" page shown under /play/ before the service worker runs. */
+const PLAY_WAIT_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
 function cacheControl(urlPath) {
   if (urlPath.startsWith('/assets/')) return 'public, max-age=31536000, immutable';
   if (urlPath.startsWith('/icons/')) return 'public, max-age=86400';
@@ -65,8 +69,7 @@ function sendFile(req, res, file, headers = {}) {
   const base = {
     'Content-Type': type,
     'Accept-Ranges': 'bytes',
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
+    ...SITE_HEADERS,
     'Last-Modified': st.mtime.toUTCString(),
     ...headers,
   };
@@ -80,15 +83,15 @@ function sendFile(req, res, file, headers = {}) {
     }
     res.writeHead(206, { ...base, 'Content-Range': `bytes ${start}-${end}/${st.size}`, 'Content-Length': end - start + 1 });
     if (req.method === 'HEAD') return res.end();
-    return createReadStream(file, { start, end }).pipe(res);
+    return pipeFile(createReadStream(file, { start, end }), res);
   }
   res.writeHead(200, { ...base, 'Content-Length': st.size });
   if (req.method === 'HEAD') return res.end();
-  createReadStream(file).pipe(res);
+  pipeFile(createReadStream(file), res);
 }
 
 function notFound(res, text = 'Not found') {
-  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+  res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SITE_HEADERS });
   res.end(text);
 }
 
@@ -121,11 +124,26 @@ function appUrlFor(req, appUrl, ips, httpsPort) {
   return appUrl;
 }
 
-function appHandler(appUrl, ips = [], httpsPort = 443) {
+/**
+ * True when the request names this server the way a visitor would. A web page
+ * elsewhere can point its own name at this PC ("DNS rebinding") to read what
+ * the server sends; such requests carry that page's name, and are refused.
+ */
+function knownHost(req, hosts) {
+  if (!hosts) return true;
+  const host = (req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
+  return hosts.has(host);
+}
+
+function appHandler(appUrl, ips = [], httpsPort = 443, hosts = null) {
   return (req, res) => {
+    if (!knownHost(req, hosts)) {
+      res.writeHead(421, { 'Content-Type': 'text/plain; charset=utf-8', ...SITE_HEADERS });
+      return res.end('This server does not answer to that name.');
+    }
     noteVisitor(req);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405);
+      res.writeHead(405, SITE_HEADERS);
       return res.end();
     }
     let urlPath;
@@ -147,7 +165,13 @@ function appHandler(appUrl, ips = [], httpsPort = 443) {
     }
     if (urlPath.startsWith('/play/')) {
       // Game files come from the service worker. Getting here means it isn't running yet.
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      // Its one inline script needs 'unsafe-inline'; everything else stays as strict as the rest of the site.
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        ...SITE_HEADERS,
+        'Content-Security-Policy': PLAY_WAIT_CSP,
+      });
       return res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="background:#000;color:#ccc;font:16px system-ui;padding:24px">Starting… <script>navigator.serviceWorker&&navigator.serviceWorker.ready.then(function(){setTimeout(function(){location.reload()},300)})</script>');
     }
     // XP, VX and VX Ace games: their page, engine and RTPs (see rgss.mjs).
@@ -164,7 +188,7 @@ function appHandler(appUrl, ips = [], httpsPort = 443) {
 }
 
 function setupPage(res, appUrl) {
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...SITE_HEADERS });
   res.end(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Set up RPG Player</title>
@@ -209,9 +233,37 @@ async function listenWithFallback(server, ports, host) {
   throw new Error(`None of the ports ${ports.join(', ')} are free.`);
 }
 
+/**
+ * Says so when the app's source is newer than the built copy this server sends
+ * (after an update, "npm run build" has to run again; the start file only
+ * builds when there is no built copy at all).
+ */
+function warnIfBuildIsOld() {
+  try {
+    const built = statSync(path.join(dist, 'index.html')).mtimeMs;
+    const newest = (folder) => {
+      let t = 0;
+      for (const e of readdirSync(folder, { withFileTypes: true })) {
+        const full = path.join(folder, e.name);
+        t = Math.max(t, e.isDirectory() ? newest(full) : statSync(full).mtimeMs);
+      }
+      return t;
+    };
+    const source = Math.max(newest(path.join(root, 'src')), newest(path.join(root, 'public')), statSync(path.join(root, 'index.html')).mtimeMs);
+    if (source > built) {
+      console.warn('');
+      console.warn('  Note: the app was changed after it was last built, so this server is sending the older copy.');
+      console.warn('  To update it, close this window, run "npm run build" in this folder, and start the server again.');
+    }
+  } catch {
+    // not built yet, or no source here: nothing to compare
+  }
+}
+warnIfBuildIsOld();
+
 if (DEV) {
   const port = option('--port', 5173);
-  const server = http.createServer(appHandler(`http://localhost:${port}/`));
+  const server = http.createServer(appHandler(`http://localhost:${port}/`, [], 443, new Set(['localhost', '127.0.0.1', '[::1]'])));
   await listen(server, port, '127.0.0.1');
   console.log(`RPG Player (test mode) at http://localhost:${port}/  (test games at /__test__/)`);
 } else {
@@ -224,7 +276,9 @@ if (DEV) {
   const appUrl = `https://${host}${httpsPort === 443 ? '' : `:${httpsPort}`}/`;
   // Fix the setup page's link now that the port is known.
   secure.removeAllListeners('request');
-  secure.on('request', appHandler(appUrl, names.ips, httpsPort));
+  // Only the names and numbers the certificate covers: a browser accepts no others anyway.
+  const hosts = new Set([...names.dns, ...names.ips, 'localhost', '127.0.0.1', '[::1]'].map((n) => n.toLowerCase()));
+  secure.on('request', appHandler(appUrl, names.ips, httpsPort, hosts));
 
   const plain = http.createServer((req, res) => {
     noteVisitor(req);
@@ -254,6 +308,5 @@ if (DEV) {
   if (ipUrls.length) console.log(`  If the phone can't open those, use this PC's number instead: ${ipUrls.join('  and  ')}`);
   console.log('');
   console.log('  Keep this window open while you set up or update the app. Close it to stop the server.');
-  console.log('  (Once installed, the app and your games work on the phone without this PC.');
-  console.log('  RPG Maker XP, VX and VX Ace games are the exception: they play through it.)');
+  console.log('  (Once installed, the app and your games work on the phone without this PC.)');
 }

@@ -18,7 +18,7 @@ import { actionSheet, alertDialog, toast } from '../../app/dialogs';
 import { formatBytes, h, icon, isIOS } from '../../app/dom';
 import { controllerDialog, startGamepads } from '../../app/gamepad';
 import { createPinchZoom } from '../../app/pinch-zoom';
-import { createTouchControls, disposeTouchControls, editTouchControls, type TouchLayout } from '../../app/touch-controls';
+import { createTouchControls, disposeTouchControls, editTouchControls, isEditingTouchControls, type TouchLayout } from '../../app/touch-controls';
 import { getGame, getManifest, getMeta, putMeta } from '../../shared/db';
 import type { GameManifest } from '../../shared/types';
 import type { ShimApi } from '../mvmz';
@@ -613,6 +613,8 @@ const gameApi = {
 
 /** With a controller in use the touch controls only get in the way: they hide until it goes (as in player.ts). */
 function controllerConnected(on: boolean) {
+  // Not while the player is adjusting them: hiding them would throw the changes away.
+  if (on && controls && isEditingTouchControls(controls)) return;
   if (on && controls) {
     toggleControls(false);
     padHidControls = true;

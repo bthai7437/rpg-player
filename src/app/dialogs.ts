@@ -16,6 +16,37 @@ interface Modal {
   close(): void;
 }
 
+/** Open dialogs and sheets that a tap outside closes, with what that tap does. */
+const dismissible = new Map<HTMLElement, () => void>();
+const openListeners = new Set<() => void>();
+const openModals = new Set<HTMLElement>();
+
+/** Calls `fn` whenever the number of open dialogs and sheets changes. Returns how to stop. */
+export function onModalsChange(fn: () => void): () => void {
+  openListeners.add(fn);
+  return () => void openListeners.delete(fn);
+}
+
+/** True while any dialog or sheet is open. */
+export function anyModalOpen(): boolean {
+  return openModals.size > 0;
+}
+
+/**
+ * Closes every dialog and sheet that a tap outside would close, as that tap
+ * would. For leaving a screen: its menus and messages must not stay behind.
+ * Progress dialogs (an import under way) stay.
+ */
+export function dismissModals(): void {
+  for (const dismiss of [...dismissible.values()]) {
+    try {
+      dismiss();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
 function modal(kind: 'dialog' | 'sheet', onBackdrop?: () => void): Modal {
   const panel = h('div', { class: `panel ${kind}`, role: 'dialog', 'aria-modal': 'true' });
   const root = h('div', { class: `backdrop ${kind}-backdrop` }, panel);
@@ -23,12 +54,21 @@ function modal(kind: 'dialog' | 'sheet', onBackdrop?: () => void): Modal {
     if (e.target === root) onBackdrop?.();
   });
   layer().appendChild(root);
+  openModals.add(root);
+  if (onBackdrop) dismissible.set(root, onBackdrop);
+  const changed = () => {
+    for (const fn of [...openListeners]) fn();
+  };
+  changed();
   requestAnimationFrame(() => root.classList.add('open'));
   return {
     root,
     panel,
     close() {
+      dismissible.delete(root);
+      openModals.delete(root);
       root.classList.remove('open');
+      changed();
       setTimeout(() => root.remove(), 200);
     },
   };

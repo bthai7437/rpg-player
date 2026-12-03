@@ -1,6 +1,6 @@
 /** Game controllers: button choices (src/app/gamepad-map.ts) and hiding them from games (src/runtime/gamepads-off.ts). */
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PAD_MAP, PAD_BUTTONS, cleanPadMap, heldFrom, padChoices, pressedButtons, type PadState } from '../src/app/gamepad-map';
+import { DEFAULT_PAD_MAP, PAD_BUTTONS, cleanPadMap, heldFrom, padChoices, pressedButtons, usablePads, type PadInfo, type PadState } from '../src/app/gamepad-map';
 import { hideGamepads } from '../src/runtime/gamepads-off';
 import { KEYBOARD_KEYS } from '../src/runtime/keys';
 
@@ -49,6 +49,37 @@ describe('heldFrom', () => {
   });
   it('lists the buttons down for the dialog', () => {
     expect([...pressedButtons([pad([3, 9])])].sort()).toEqual([3, 9]);
+  });
+});
+
+describe('usablePads', () => {
+  const info = (index: number, mapping: string, down: number[] = [], axes: number[] = [0, 0]): PadInfo => ({ ...pad(down, axes), index, mapping });
+  it('takes a standard controller at once, and any other once a button is pressed', () => {
+    const inUse = new Set<number>();
+    const rested = new Set<number>();
+    expect(usablePads([info(0, 'standard')], inUse, rested)).toHaveLength(1);
+    expect(usablePads([info(1, '')], inUse, rested)).toHaveLength(0);
+    expect(usablePads([info(1, '', [2])], inUse, rested)).toHaveLength(1);
+    // ...and it stays in use after the button is let go.
+    expect(usablePads([info(1, '')], inUse, rested)).toHaveLength(1);
+    // Gone and back: it starts over.
+    usablePads([], inUse, rested);
+    expect(usablePads([info(1, '')], inUse, rested)).toHaveLength(0);
+  });
+  it('ignores a stick until it has been seen at rest', () => {
+    const inUse = new Set<number>();
+    const rested = new Set<number>();
+    const map = cleanPadMap(null);
+    // A throttle resting at one end: no direction held.
+    expect(heldFrom(usablePads([info(0, 'standard', [], [-1, 1])], inUse, rested), map).size).toBe(0);
+    // Its buttons still work.
+    expect([...heldFrom(usablePads([info(0, 'standard', [0], [-1, 1])], inUse, rested), map)]).toEqual(['ok']);
+    // A real stick: centred once, then read.
+    usablePads([info(0, 'standard', [], [0.1, 0])], inUse, rested);
+    expect([...heldFrom(usablePads([info(0, 'standard', [], [-1, 0])], inUse, rested), map)]).toEqual(['left']);
+  });
+  it('skips empty slots and disconnected controllers', () => {
+    expect(usablePads([null, { ...info(0, 'standard'), connected: false }], new Set(), new Set())).toHaveLength(0);
   });
 });
 

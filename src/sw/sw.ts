@@ -436,9 +436,16 @@ function loadRtpLayers(): Promise<RtpLayer[]> {
   return rtpLayers;
 }
 
+const rtpOrders = new WeakMap<GameManifest, ReturnType<typeof rm2kRtpOrder>>();
+
 async function rm2kRtpFor(game: LoadedGame): Promise<Rm2kRtp> {
   const all = await loadRtpLayers().catch(() => [] as RtpLayer[]);
-  const order = rm2kRtpOrder(game.manifest.paths, game.record.easyrpg?.engine);
+  // Worked out once per game (it looks through every file name), not on every request.
+  let order = rtpOrders.get(game.manifest);
+  if (!order) {
+    order = rm2kRtpOrder(game.manifest.paths, game.record.easyrpg?.engine);
+    rtpOrders.set(game.manifest, order);
+  }
   const layers = order.flatMap((k) => all.filter((l) => l.kind === k));
   const key = order.join(',');
   const cached = rtpViews.get(key);

@@ -1,9 +1,19 @@
 // Fixes from the security and bug review (December 2026).
-import { describe, expect, it } from 'vitest';
+import { strToU8, zipSync } from 'fflate';
+import { describe, expect, it, vi } from 'vitest';
+import { COVER_MAX_PIXELS, pngSize } from '../src/app/covers';
+import { RestoreError, restoreSaves } from '../src/app/saves';
+import { replaceSaves } from '../src/shared/db';
+import type { GameRecord } from '../src/shared/types';
+import hosted from '../public/_headers?raw';
+// @ts-expect-error a plain script without types
+import { PERMISSIONS_POLICY, SITE_CSP } from '../server/headers.mjs';
 import { MAX_ENTRIES, ZipError, ZipReader } from '../src/import/zip';
 import { CORE_FILES, CORE_URL, ENGINE_PART_BYTES, coreFileUrls } from '../src/runtime/rgss/core-files';
 import { GAME_CSP, unredirected, withGameHeaders } from '../src/sw/shell';
 import { blobOf, buildZip, noise } from './zip-builder';
+
+vi.mock('../src/shared/db', async (original) => ({ ...(await original<typeof import('../src/shared/db')>()), replaceSaves: vi.fn(async () => {}), putSave: vi.fn(async () => {}) }));
 
 /** Overwrites the unpacked size of every entry in the zip's index (central directory). */
 function claimSize(zip: Uint8Array, size: number): Uint8Array {
@@ -86,5 +96,64 @@ describe('service worker helpers', () => {
   it('keeps games from sending data to other sites', () => {
     expect(GAME_CSP).toContain("connect-src 'self' data: blob:");
     expect(GAME_CSP).not.toMatch(/https?:|\*/);
+  });
+});
+
+// Second review (December 2026).
+describe('site headers', () => {
+  it('sends the same policy from the home server as from the hosted site', () => {
+    expect(hosted).toContain(`Content-Security-Policy: ${SITE_CSP}\n`);
+    expect(hosted).toContain(`Permissions-Policy: ${PERMISSIONS_POLICY}\n`);
+  });
+});
+
+describe('restoring a save backup', () => {
+  const game = { id: 'g1', engine: 'mv', title: 'Game' } as GameRecord;
+  const backup = (entries: unknown, extra: Record<string, Uint8Array> = {}) =>
+    new File(
+      [
+        zipSync({
+          'rpg-player-saves.json': strToU8(JSON.stringify({ format: 'rpg-player-saves', game: { engine: 'mv' }, entries })),
+          'data/0.txt': strToU8('save'),
+          ...extra,
+        }) as Uint8Array<ArrayBuffer>,
+      ],
+      'backup.zip',
+    );
+
+  it('restores a good backup', async () => {
+    vi.mocked(replaceSaves).mockClear();
+    expect(await restoreSaves(game, backup([{ area: 'ls', key: 'RPG File1', file: 'data/0.txt', kind: 'text' }]))).toBe(1);
+    expect(replaceSaves).toHaveBeenCalledWith('g1', [{ area: 'ls', key: 'RPG File1', value: 'save' }]);
+  });
+
+  it('refuses entries the database could not store, before touching the saves', async () => {
+    for (const bad of [
+      { area: 'ls', key: null, file: 'data/0.txt', kind: 'text' },
+      { area: 'ls', key: {}, file: 'data/0.txt', kind: 'text' },
+      { area: true, key: 'k', file: 'data/0.txt', kind: 'text' },
+      { area: 'meta', key: 'k', file: 'data/0.txt', kind: 'text' },
+      null,
+    ]) {
+      vi.mocked(replaceSaves).mockClear();
+      await expect(restoreSaves(game, backup([{ area: 'ls', key: 'ok', file: 'data/0.txt', kind: 'text' }, bad]))).rejects.toBeInstanceOf(RestoreError);
+      expect(replaceSaves).not.toHaveBeenCalled();
+    }
+    await expect(restoreSaves(game, backup('nope'))).rejects.toBeInstanceOf(RestoreError);
+  });
+});
+
+describe('cover pictures', () => {
+  it('reads the size a PNG claims without decoding it', () => {
+    const head = new Uint8Array(24);
+    head.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const v = new DataView(head.buffer);
+    v.setUint32(16, 30000);
+    v.setUint32(20, 30000);
+    const size = pngSize(head)!;
+    expect(size).toEqual({ width: 30000, height: 30000 });
+    expect(size.width * size.height).toBeGreaterThan(COVER_MAX_PIXELS);
+    expect(pngSize(new Uint8Array(24))).toBeNull();
+    expect(pngSize(head.slice(0, 10))).toBeNull();
   });
 });

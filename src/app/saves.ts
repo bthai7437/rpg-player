@@ -165,6 +165,10 @@ export async function exportSaves(rec: GameRecord): Promise<File | null> {
 
 export class RestoreError extends Error {}
 
+/** Biggest backup (packed, and unpacked) that restoring accepts. Real ones are a few megabytes. */
+const RESTORE_MAX_BYTES = 512 * 1024 * 1024;
+const SAVE_AREAS: readonly SaveArea[] = ['ls', 'lf', 'fs'];
+
 /**
  * Restores saves from a backup zip made by this app (replacing the game's
  * saves), or from PC save files (*.rpgsave / *.rmmzsave / SaveNN.lsd / SaveN.rxdata,
@@ -172,10 +176,21 @@ export class RestoreError extends Error {}
  * Returns how many saved values were written.
  */
 export async function restoreSaves(rec: GameRecord, file: File): Promise<number> {
+  if (file.size > RESTORE_MAX_BYTES) throw new RestoreError('This file is too big to be a save backup.');
   let files: Record<string, Uint8Array>;
+  let unpacked = 0;
+  let tooBig = false;
   try {
-    files = unzipSync(new Uint8Array(await file.arrayBuffer()));
+    files = unzipSync(new Uint8Array(await file.arrayBuffer()), {
+      // Stops a small zip that unpacks to gigabytes from using up the device's memory.
+      filter: (f) => {
+        unpacked += f.originalSize;
+        if (unpacked > RESTORE_MAX_BYTES) tooBig = true;
+        return !tooBig;
+      },
+    });
   } catch {
+    if (tooBig) throw new RestoreError('This backup is too big to restore.');
     // A single PC save file instead of a zip.
     const place = placeFor(rec, file.name);
     if (!place) throw new RestoreError("This isn't a save backup or a save file for this game.");
@@ -183,10 +198,20 @@ export async function restoreSaves(rec: GameRecord, file: File): Promise<number>
     return 1;
   }
 
+  if (tooBig) throw new RestoreError('This backup is too big to restore.');
+
   const indexEntry = Object.keys(files).find((p) => p.split('/').pop() === BACKUP_INDEX);
   if (indexEntry) {
     const prefix = indexEntry.slice(0, indexEntry.length - BACKUP_INDEX.length);
-    const index = JSON.parse(strFromU8(files[indexEntry])) as BackupIndex;
+    let index: BackupIndex;
+    try {
+      index = JSON.parse(strFromU8(files[indexEntry])) as BackupIndex;
+    } catch {
+      throw new RestoreError('This backup is damaged, so nothing was changed.');
+    }
+    if (!index || typeof index !== 'object' || !index.game || (index.entries !== undefined && !Array.isArray(index.entries))) {
+      throw new RestoreError('This backup is damaged, so nothing was changed.');
+    }
     if (index.format !== 'rpg-player-saves') throw new RestoreError('This backup was made by a different app.');
     if (index.game.engine !== rec.engine) {
       throw new RestoreError(`This backup is for an ${index.game.engine.toUpperCase()} game, not this one.`);
@@ -195,7 +220,11 @@ export async function restoreSaves(rec: GameRecord, file: File): Promise<number>
     // backup (or a full device) leaves the game's current saves as they were.
     const rows: Array<{ area: SaveArea; key: string; value: unknown }> = [];
     for (const e of index.entries ?? []) {
-      const data = files[prefix + e.file];
+      // Anything else can't be a place a save lives, and the database would refuse it mid-restore.
+      if (!e || typeof e.key !== 'string' || typeof e.file !== 'string' || !SAVE_AREAS.includes(e.area)) {
+        throw new RestoreError('This backup is damaged, so nothing was changed.');
+      }
+      const data = Object.hasOwn(files, prefix + e.file) ? files[prefix + e.file] : undefined;
       if (!data) continue;
       let value: unknown;
       try {

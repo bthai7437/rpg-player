@@ -171,9 +171,15 @@ export async function applySaveChanges(gameId: string, changes: readonly SaveCha
   const db = await openDB();
   const tx = db.transaction('kv', 'readwrite');
   const s = tx.objectStore('kv');
-  for (const c of changes) {
-    if (c.entry) s.put(c.entry, [gameId, c.area, c.key]);
-    else s.delete([gameId, c.area, c.key]);
+  try {
+    for (const c of changes) {
+      if (c.entry) s.put(c.entry, [gameId, c.area, c.key]);
+      else s.delete([gameId, c.area, c.key]);
+    }
+  } catch (e) {
+    // A value that can't be stored: without this, the changes queued before it would still land.
+    abortQuietly(tx);
+    throw e;
   }
   await txDone(tx);
 }
@@ -183,10 +189,24 @@ export async function replaceSaves(gameId: string, rows: ReadonlyArray<{ area: S
   const db = await openDB();
   const tx = db.transaction('kv', 'readwrite');
   const s = tx.objectStore('kv');
-  s.delete(saveRange(gameId));
-  const t = Date.now();
-  for (const r of rows) s.put({ v: r.value, t } satisfies SaveEntry, [gameId, r.area, r.key]);
+  try {
+    s.delete(saveRange(gameId));
+    const t = Date.now();
+    for (const r of rows) s.put({ v: r.value, t } satisfies SaveEntry, [gameId, r.area, r.key]);
+  } catch (e) {
+    // A row that can't be stored (a bad key or value): undo the delete, or the old saves would be gone.
+    abortQuietly(tx);
+    throw e;
+  }
   await txDone(tx);
+}
+
+function abortQuietly(tx: IDBTransaction): void {
+  try {
+    tx.abort();
+  } catch {
+    // already finished
+  }
 }
 
 export async function clearSaves(gameId: string, area?: SaveArea): Promise<void> {
@@ -215,6 +235,28 @@ export async function getMeta<T>(key: string): Promise<T | undefined> {
 export async function deleteMeta(key: string): Promise<void> {
   const s = await store('meta', 'readwrite');
   await reqToPromise(s.delete(key));
+}
+
+/**
+ * Reads a setting, changes it and writes it back in one transaction, so two
+ * changes at once (another tab, the service worker) can't undo each other.
+ * `change` returns the new value, or undefined to remove the setting.
+ */
+export async function updateMeta<T>(key: string, change: (old: T | undefined) => T | undefined): Promise<void> {
+  const db = await openDB();
+  const tx = db.transaction('meta', 'readwrite');
+  const s = tx.objectStore('meta');
+  const get = s.get(key);
+  get.onsuccess = () => {
+    try {
+      const next = change(get.result as T | undefined);
+      if (next === undefined) s.delete(key);
+      else s.put(next, key);
+    } catch {
+      abortQuietly(tx);
+    }
+  };
+  await txDone(tx);
 }
 
 export async function putMeta(key: string, value: unknown): Promise<void> {

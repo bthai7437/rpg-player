@@ -68,6 +68,16 @@ declare global {
   if (!cfg || window.__RPGP_API__) return;
   // The app reads controllers and presses the game's buttons (src/app/gamepad.ts).
   hideGamepads(window);
+  // Games here don't use peer-to-peer connections, and those are a way to send
+  // data to other sites that the Content Security Policy doesn't cover in
+  // every browser. (A hurdle, not a wall: see GAME_CSP in src/sw/shell.ts.)
+  for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel']) {
+    try {
+      Object.defineProperty(window, name, { configurable: true, writable: true, value: undefined });
+    } catch {
+      // fine
+    }
+  }
   const gameId = cfg.gameId;
   const w = window as unknown as Record<string, any>;
   // State used by several parts below (declared first: PC mode can need it while starting).
@@ -108,6 +118,17 @@ declare global {
     try {
       await applySaveChanges(gameId, changes);
     } catch (e) {
+      // Kept for the next write (unless a newer value is already waiting), so a
+      // save that failed for lack of space isn't lost once there is room again.
+      // Not when the value itself can't be stored: it would fail every time,
+      // and take the later saves down with it.
+      const name = (e as DOMException)?.name;
+      if (name !== 'DataError' && name !== 'DataCloneError') {
+        for (const c of changes) {
+          const k = `${c.area}\u0000${c.key}`;
+          if (!pending.has(k)) pending.set(k, c);
+        }
+      }
       saveFailed(e);
       throw e;
     }
@@ -120,6 +141,15 @@ declare global {
   window.addEventListener('pagehide', () => {
     if (pending.size > 0) void flush().catch(() => {});
   });
+  // The count of automatic restarts (see learn below) is for one start of the game:
+  // once it has run a while, a later start gets its own three.
+  setTimeout(() => {
+    try {
+      sessionStorage.removeItem(`rpgp-reloads:${gameId}`);
+    } catch {
+      // fine
+    }
+  }, 30_000);
 
   installLocalStorage();
   if (cfg.nwjs && cfg.vfs) {

@@ -11,7 +11,7 @@
  *  - 2000, 2003: kept as loose files like a game's (games/<id>/f/...); the
  *    service worker serves them for any file a game doesn't have itself.
  */
-import { deleteMeta, getMeta, putMeta } from './db';
+import { getMeta, updateMeta } from './db';
 
 export type RtpKind = '2000' | '2003' | 'Standard' | 'RPGVX' | 'RPGVXAce';
 
@@ -46,16 +46,15 @@ export async function listRtps(): Promise<RtpRecord[]> {
 }
 
 export async function putRtp(rec: RtpRecord): Promise<void> {
-  const all = (await getMeta<Partial<Record<RtpKind, RtpRecord>>>(META_KEY)) ?? {};
-  all[rec.kind] = rec;
-  await putMeta(META_KEY, all);
+  await updateMeta<Partial<Record<RtpKind, RtpRecord>>>(META_KEY, (all) => ({ ...all, [rec.kind]: rec }));
 }
 
 export async function removeRtpRecord(kind: RtpKind): Promise<void> {
-  const all = (await getMeta<Partial<Record<RtpKind, RtpRecord>>>(META_KEY)) ?? {};
-  delete all[kind];
-  if (Object.keys(all).length) await putMeta(META_KEY, all);
-  else await deleteMeta(META_KEY);
+  await updateMeta<Partial<Record<RtpKind, RtpRecord>>>(META_KEY, (old) => {
+    const all = { ...old };
+    delete all[kind];
+    return Object.keys(all).length ? all : undefined;
+  });
 }
 
 /** Folder names a 2000/2003 RTP has (lower case). */

@@ -134,3 +134,38 @@ export function heldFrom(pads: ReadonlyArray<PadState | null>, map: GamepadMap):
   }
   return held;
 }
+
+/** The bits of a Gamepad that usablePads reads. */
+export interface PadInfo extends PadState {
+  index: number;
+  mapping?: string;
+  connected?: boolean;
+}
+
+/**
+ * The controllers to read, out of everything the browser lists. Browsers also
+ * list devices that aren't game controllers (some headsets, pedals, throttles):
+ *  - One with the standard button layout counts at once. Any other counts once
+ *    one of its buttons has been pressed, so a device with no buttons to press
+ *    never hides the touch controls.
+ *  - A stick is read only after it has been seen at rest, so a device whose
+ *    "stick" sits at one end (a throttle) doesn't hold a direction down for ever.
+ *    Until then it reads as centred.
+ * `inUse` and `rested` remember this between calls, by controller number.
+ */
+export function usablePads(all: ReadonlyArray<PadInfo | null>, inUse: Set<number>, rested: Set<number>): PadState[] {
+  const out: PadState[] = [];
+  const seen = new Set<number>();
+  for (const pad of all) {
+    if (!pad || pad.connected === false) continue;
+    seen.add(pad.index);
+    if (!inUse.has(pad.index) && (pad.mapping === 'standard' || pad.buttons.some((b) => b.pressed))) inUse.add(pad.index);
+    if (!inUse.has(pad.index)) continue;
+    if (!rested.has(pad.index) && Math.abs(pad.axes[0] ?? 0) < STICK_DEADZONE && Math.abs(pad.axes[1] ?? 0) < STICK_DEADZONE) rested.add(pad.index);
+    out.push(rested.has(pad.index) ? pad : { buttons: pad.buttons, axes: [] });
+  }
+  // A controller that went away starts over when it (or another with its number) comes back.
+  for (const i of [...inUse]) if (!seen.has(i)) inUse.delete(i);
+  for (const i of [...rested]) if (!seen.has(i)) rested.delete(i);
+  return out;
+}
