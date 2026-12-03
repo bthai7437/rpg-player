@@ -153,7 +153,7 @@ const fill = h('div', { class: 'progress-fill' });
 const bar = h('div', { class: 'progress-bar indeterminate' }, fill);
 const detail = h('p', { class: 'small' });
 const overlay = h('div', { class: 'player-loading rgss-overlay' }, statusTitle, statusText, bar, detail);
-const menuBtn = h('button', { class: 'player-menu-btn', 'aria-label': 'Game menu', onClick: () => openMenu() }, icon('menu', 20));
+const menuBtn = h('button', { class: 'player-menu-btn', 'aria-label': 'Game menu', onClick: () => openMenu() }, icon('menu', 24));
 const stage = h('div', { class: 'player' }, canvas, overlay, menuBtn);
 document.body.append(stage);
 

@@ -190,7 +190,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
       // reach this window), but it stops the direct routes.
       sandbox: 'allow-scripts allow-same-origin allow-modals allow-pointer-lock allow-orientation-lock',
     });
-    const menuBtn = h('button', { class: 'player-menu-btn', 'aria-label': 'Game menu', onClick: () => openMenu(game) }, icon('menu', 20));
+    const menuBtn = h('button', { class: 'player-menu-btn', 'aria-label': 'Game menu', onClick: () => openMenu(game) }, icon('menu', 24));
     stage.replaceChildren(frame, menuBtn);
     const pad = startGamepads(api, { onConnected: controllerConnected });
     gamepad = pad;
