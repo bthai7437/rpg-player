@@ -288,6 +288,18 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 .tc-panel-buttons .btn:disabled { opacity: 0.4; cursor: default; }
 .tc-panel-buttons .btn.remove { color: var(--danger); }
 
+/* Controller buttons dialog */
+.pad-map { display: flex; flex-direction: column; gap: 2px; margin: 8px 0 4px; max-height: 52vh; overflow-y: auto; }
+.pad-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 10px; padding: 4px 6px; border-radius: 8px; font-size: 14px; }
+.pad-row.on { background: rgba(232, 178, 74, 0.25); }
+/* 16px text, or iOS zooms in on the list when it opens. */
+.pad-row select {
+  width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px;
+  font: inherit; font-size: 16px; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%239aa3b2' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 11px center / 12px 8px;
+  -webkit-appearance: none; appearance: none;
+}
+
 /* Settings: RTPs */
 .rtp-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--panel-2); }
 .rtp-row:last-of-type { margin-bottom: 10px; }

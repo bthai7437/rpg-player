@@ -6,6 +6,7 @@ import { getGame, getMeta, putMeta } from '../shared/db';
 import { isRgss, type GameRecord } from '../shared/types';
 import { actionSheet, alertDialog, toast } from './dialogs';
 import { h, icon, isIOS } from './dom';
+import { controllerDialog, startGamepads, type GamepadInput } from './gamepad';
 import { createPinchZoom, type PinchZoom } from './pinch-zoom';
 import { navigate } from './router';
 import { onMissingFile, serviceWorkerReady, setUpdatePromptSuppressed } from './sw-client';
@@ -38,6 +39,9 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
   let touchLayout: TouchLayout | null = null;
   let zoom: PinchZoom | null = null;
   let stopWatchingZoom = () => {};
+  let gamepad: GamepadInput | null = null;
+  /** The touch controls were hidden because a controller connected; they come back when it goes. */
+  let padHidControls = false;
   let wakeLock: WakeLockSentinel | null = null;
   const errors: string[] = [];
   const missing: string[] = [];
@@ -170,6 +174,8 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     });
     const menuBtn = h('button', { class: 'player-menu-btn', 'aria-label': 'Game menu', onClick: () => openMenu(game) }, icon('menu', 20));
     stage.replaceChildren(frame, menuBtn);
+    const pad = startGamepads(api, { onConnected: controllerConnected });
+    gamepad = pad;
     const pinch = createPinchZoom(frame);
     zoom = pinch;
     frame.addEventListener('load', () => {
@@ -186,10 +192,13 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
       }
     });
     pinch.enabled = (await getMeta<boolean>('pinch-zoom')) ?? false;
-    // On unless the player hid them for this game (the game menu's "Hide touch controls").
+    // On unless the player hid them for this game (the game menu's "Hide touch controls"),
+    // or a controller is in use.
     const showControls = (await getMeta<boolean>(`controls:${game.id}`)) ?? true;
     touchLayout = (await getMeta<TouchLayout>(`touch-layout:${game.id}`)) ?? (await getMeta<TouchLayout>('touch-layout')) ?? null;
-    if (showControls) toggleControls(true);
+    if (disposed) return;
+    if (showControls && pad.connected) padHidControls = true;
+    else if (showControls) toggleControls(true);
     void lockScreen();
   })();
 
@@ -212,6 +221,19 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     }
   }
 
+  /** With a controller in use the touch controls only get in the way: they hide until it goes. */
+  function controllerConnected(on: boolean) {
+    if (on && controls) {
+      toggleControls(false);
+      padHidControls = true;
+      toast('Controller connected. The touch controls are hidden while it is connected.');
+    } else if (!on && padHidControls) {
+      padHidControls = false;
+      toggleControls(true);
+      toast('Controller disconnected. The touch controls are back.');
+    }
+  }
+
   function openMenu(game: GameRecord) {
     const actions = [
       { label: 'Back to library', icon: 'back', onClick: () => navigate('/', true) },
@@ -219,6 +241,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
         label: controls ? 'Hide touch controls' : 'Show touch controls',
         icon: 'gamepad',
         onClick: () => {
+          padHidControls = false;
           toggleControls(!controls);
           void putMeta(`controls:${game.id}`, !!controls);
         },
@@ -228,6 +251,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
         icon: 'move',
         onClick: () => {
           if (!controls) {
+            padHidControls = false;
             toggleControls(true);
             void putMeta(`controls:${game.id}`, true);
           }
@@ -244,6 +268,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
           toast(zoom.enabled ? 'Pinch zoom is on: spread two fingers on the game to zoom in, pinch them to zoom out.' : 'Pinch zoom is off.');
         },
       },
+      { label: 'Controller buttons', icon: 'gamepad', onClick: () => void controllerDialog(api()?.keys) },
       ...(zoom?.zoomed ? [{ label: 'Zoom back out', icon: 'zoom', onClick: () => zoom?.reset() }] : []),
       { label: 'Restart game', icon: 'reload', onClick: () => frame?.contentWindow?.location.reload() },
     ];
@@ -269,6 +294,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     document.removeEventListener('visibilitychange', onVisible);
     offMissing();
     stopWatchingZoom();
+    gamepad?.dispose();
     zoom?.dispose();
     unblockZoom();
     void wakeLock?.release().catch(() => {});

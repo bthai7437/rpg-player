@@ -17,6 +17,7 @@
 import { applySaveChanges, openDB, type SaveChange } from '../../shared/db';
 import type { ShimApi } from '../mvmz';
 import type { EasyRpgPageConfig } from './route';
+import { hideGamepads } from '../gamepads-off';
 import { KEYBOARD_KEYS } from '../keys';
 import { blockNativeZoom } from '../zoom-guard';
 import { createSaveFs, saveFilesFromBoot, SAVE_KEY_PREFIX, type EmFs, type SaveDiff } from './save-fs';
@@ -51,6 +52,8 @@ type EasyRpgFactory = (moduleArg: Record<string, unknown>) => Promise<EmModule>;
   };
   const boot = w.__RPGP__;
   if (!boot || w.__RPGP_API__) return;
+  // The app reads controllers and presses the game's buttons (src/app/gamepad.ts).
+  hideGamepads(window);
   const gameId = boot.gameId;
   const page = w.__RPGP_EASYRPG__ ?? { args: [] };
   let isStarted = false;
