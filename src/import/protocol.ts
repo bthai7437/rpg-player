@@ -2,6 +2,12 @@
 import type { RtpKind } from '../shared/rtp';
 import type { Engine } from '../shared/types';
 
+/**
+ * Folder, next to a game's own files, that holds what a game backup adds:
+ * its saves and settings (see app/game-backup.ts). It never becomes part of the game.
+ */
+export const GAME_BACKUP_DIR = '_rpg-player-backup';
+
 export interface ImportRequest {
   type: 'start';
   file: File;
@@ -59,6 +65,8 @@ export interface ImportResult {
   nameEncoding: string;
   /** Set when an RTP was imported (see shared/rtp.ts). */
   rtp?: RtpKind;
+  /** Files from the archive's GAME_BACKUP_DIR (paths inside it), when it is a backup made by the app. */
+  backup?: Record<string, Uint8Array>;
 }
 
 export type ImportErrorCode =

@@ -5,6 +5,7 @@ import { removeGameFiles, removeGameFilesStepwise, storedGameIds } from '../shar
 import { listRtps } from '../shared/rtp';
 import type { Engine, GameRecord } from '../shared/types';
 import { makeCover } from './covers';
+import { applyGameBackup } from './game-backup';
 import { importPcSaves } from './saves';
 
 export interface ImportProgress {
@@ -28,7 +29,10 @@ export class ImportFailure extends Error {
 export interface ImportOutcome {
   game: GameRecord;
   result: ImportResult;
+  /** Saves that came from the PC version's save folder. */
   savesImported: number;
+  /** Set when the file was a backup made by the app: how many saved items came back. */
+  restoredSaves?: number;
 }
 
 export interface RunningImport {
@@ -199,9 +203,15 @@ async function finish(gameId: string, file: File, result: ImportResult): Promise
   }
   await putGame(game);
   const savesImported = await importPcSaves(game, result.pcSaves).catch(() => 0);
+  let restoredSaves: number | undefined;
+  if (result.backup) {
+    const restored = await applyGameBackup(game, result.backup);
+    restoredSaves = restored.saves;
+    result.warnings.push(...restored.notes);
+  }
   // Ask the browser not to clear our storage when space runs low.
   void navigator.storage?.persist?.().catch(() => false);
-  return { game, result, savesImported };
+  return { game, result, savesImported, restoredSaves };
 }
 
 /** Removes a game, its files, its saves and any databases it made. */

@@ -114,6 +114,11 @@ Your games and saves live only in the app on that device. **Deleting the app fro
 your Home Screen deletes its games and saves**. If you play in a browser tab,
 clearing that browser's website data deletes them.
 
+- **Back up whole games:** tap **⋯** next to a game, then **Back up game**, or
+  use **Settings > Back up all games**. Each game becomes a zip with its saves
+  and settings. On iPhone, tap **Save to Files** and pick a folder. In Chrome or
+  Edge on a computer or Android, you pick a folder and the zips go straight in.
+  To bring a game back, add its zip with **Add game** (you can pick several).
 - **Back up saves now and then:** tap **⋯** next to a game, then **Back up
   saves**. You get a zip you can keep in Files or iCloud Drive. Use **Restore
   saves…** to bring it back, or to load save files from the PC version. The backup also works with the PC version of the game.

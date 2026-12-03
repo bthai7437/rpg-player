@@ -115,10 +115,15 @@ interface BackupIndex {
   entries: Array<{ area: SaveArea; key: string; file: string; kind: 'text' | 'json' | 'binary' }>;
 }
 
-export async function exportSaves(rec: GameRecord): Promise<File | null> {
+/**
+ * The files of a saves backup: the index, each saved value, and (unless
+ * `pcCopies` is false) copies laid out like the PC version's save folder.
+ * Null when the game has no saves.
+ */
+export async function savesBackupFiles(rec: GameRecord, pcCopies = true): Promise<Record<string, Uint8Array> | null> {
   const rows = await getSaves(rec.id);
   if (rows.length === 0) return null;
-  const files: Zippable = {};
+  const files: Record<string, Uint8Array> = {};
   const index: BackupIndex = {
     format: 'rpg-player-saves',
     version: 1,
@@ -134,14 +139,14 @@ export async function exportSaves(rec: GameRecord): Promise<File | null> {
       file = `data/${i}.txt`;
       kind = 'text';
       files[file] = strToU8(v);
-      const pc = pcPath(row.area, row.key);
-      if (pc) files[pc] = strToU8(v);
+      const pc = pcCopies && pcPath(row.area, row.key);
+      if (pc) files[pc] = files[file];
     } else if (v instanceof ArrayBuffer || ArrayBuffer.isView(v)) {
       file = `data/${i}.bin`;
       kind = 'binary';
       files[file] = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-      const pc = pcPath(row.area, row.key);
-      if (pc) files[pc] = files[file] as Uint8Array;
+      const pc = pcCopies && pcPath(row.area, row.key);
+      if (pc) files[pc] = files[file];
     } else if (v instanceof Blob) {
       file = `data/${i}.bin`;
       kind = 'binary';
@@ -154,13 +159,25 @@ export async function exportSaves(rec: GameRecord): Promise<File | null> {
     index.entries.push({ area: row.area, key: row.key, file, kind });
   }
   files[BACKUP_INDEX] = strToU8(JSON.stringify(index, null, 2));
-  const zipped = zipSync(files, { level: 6 });
-  // Local time, as the person's clock shows it.
-  const d = new Date();
+  return files;
+}
+
+/** Local time as the person's clock shows it, for file names: "2026-12-03 21-40". */
+export function fileStamp(d = new Date()): string {
   const two = (n: number) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}`;
-  const safeTitle = rec.title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 60) || 'Game';
-  return new File([zipped as Uint8Array<ArrayBuffer>], `${safeTitle} saves ${stamp}.zip`, { type: 'application/zip' });
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}-${two(d.getMinutes())}`;
+}
+
+/** A game's title made safe for a file or folder name. */
+export function safeFileTitle(title: string): string {
+  return title.replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+|\.+$/g, '').slice(0, 60).trim() || 'Game';
+}
+
+export async function exportSaves(rec: GameRecord): Promise<File | null> {
+  const files = await savesBackupFiles(rec);
+  if (!files) return null;
+  const zipped = zipSync(files as Zippable, { level: 6 });
+  return new File([zipped as Uint8Array<ArrayBuffer>], `${safeFileTitle(rec.title)} saves ${fileStamp()}.zip`, { type: 'application/zip' });
 }
 
 export class RestoreError extends Error {}
@@ -201,43 +218,7 @@ export async function restoreSaves(rec: GameRecord, file: File): Promise<number>
   if (tooBig) throw new RestoreError('This backup is too big to restore.');
 
   const indexEntry = Object.keys(files).find((p) => p.split('/').pop() === BACKUP_INDEX);
-  if (indexEntry) {
-    const prefix = indexEntry.slice(0, indexEntry.length - BACKUP_INDEX.length);
-    let index: BackupIndex;
-    try {
-      index = JSON.parse(strFromU8(files[indexEntry])) as BackupIndex;
-    } catch {
-      throw new RestoreError('This backup is damaged, so nothing was changed.');
-    }
-    if (!index || typeof index !== 'object' || !index.game || (index.entries !== undefined && !Array.isArray(index.entries))) {
-      throw new RestoreError('This backup is damaged, so nothing was changed.');
-    }
-    if (index.format !== 'rpg-player-saves') throw new RestoreError('This backup was made by a different app.');
-    if (index.game.engine !== rec.engine) {
-      throw new RestoreError(`This backup is for an ${index.game.engine.toUpperCase()} game, not this one.`);
-    }
-    // Read and check every entry first, then swap them in all at once, so a damaged
-    // backup (or a full device) leaves the game's current saves as they were.
-    const rows: Array<{ area: SaveArea; key: string; value: unknown }> = [];
-    for (const e of index.entries ?? []) {
-      // Anything else can't be a place a save lives, and the database would refuse it mid-restore.
-      if (!e || typeof e.key !== 'string' || typeof e.file !== 'string' || !SAVE_AREAS.includes(e.area)) {
-        throw new RestoreError('This backup is damaged, so nothing was changed.');
-      }
-      const data = Object.hasOwn(files, prefix + e.file) ? files[prefix + e.file] : undefined;
-      if (!data) continue;
-      let value: unknown;
-      try {
-        value = e.kind === 'text' ? strFromU8(data) : e.kind === 'json' ? JSON.parse(strFromU8(data)) : data.slice().buffer;
-      } catch {
-        throw new RestoreError('This backup is damaged, so nothing was changed.');
-      }
-      rows.push({ area: e.area, key: e.key, value });
-    }
-    if (rows.length === 0) throw new RestoreError('This backup has no saves in it, so nothing was changed.');
-    await replaceSaves(rec.id, rows);
-    return rows.length;
-  }
+  if (indexEntry) return restoreIndexed(rec, files, indexEntry);
 
   let n = 0;
   for (const [path, data] of Object.entries(files)) {
@@ -248,6 +229,49 @@ export async function restoreSaves(rec: GameRecord, file: File): Promise<number>
   }
   if (n === 0) throw new RestoreError('No saves for this game were found in that zip.');
   return n;
+}
+
+/**
+ * Replaces a game's saves with those in a backup made by this app. `indexPath`
+ * is where its index is in `files`; the other paths are relative to it. Every
+ * entry is checked first, so a damaged backup leaves the saves as they were.
+ */
+export async function restoreIndexed(rec: GameRecord, files: Record<string, Uint8Array>, indexPath: string): Promise<number> {
+  const prefix = indexPath.slice(0, indexPath.length - BACKUP_INDEX.length);
+  let index: BackupIndex;
+  try {
+    index = JSON.parse(strFromU8(files[indexPath])) as BackupIndex;
+  } catch {
+    throw new RestoreError('This backup is damaged, so nothing was changed.');
+  }
+  if (!index || typeof index !== 'object' || !index.game || (index.entries !== undefined && !Array.isArray(index.entries))) {
+    throw new RestoreError('This backup is damaged, so nothing was changed.');
+  }
+  if (index.format !== 'rpg-player-saves') throw new RestoreError('This backup was made by a different app.');
+  if (index.game.engine !== rec.engine) {
+    throw new RestoreError(`This backup is for an ${index.game.engine.toUpperCase()} game, not this one.`);
+  }
+  // Read and check every entry first, then swap them in all at once, so a damaged
+  // backup (or a full device) leaves the game's current saves as they were.
+  const rows: Array<{ area: SaveArea; key: string; value: unknown }> = [];
+  for (const e of index.entries ?? []) {
+    // Anything else can't be a place a save lives, and the database would refuse it mid-restore.
+    if (!e || typeof e.key !== 'string' || typeof e.file !== 'string' || !SAVE_AREAS.includes(e.area)) {
+      throw new RestoreError('This backup is damaged, so nothing was changed.');
+    }
+    const data = Object.hasOwn(files, prefix + e.file) ? files[prefix + e.file] : undefined;
+    if (!data) continue;
+    let value: unknown;
+    try {
+      value = e.kind === 'text' ? strFromU8(data) : e.kind === 'json' ? JSON.parse(strFromU8(data)) : data.slice().buffer;
+    } catch {
+      throw new RestoreError('This backup is damaged, so nothing was changed.');
+    }
+    rows.push({ area: e.area, key: e.key, value });
+  }
+  if (rows.length === 0) throw new RestoreError('This backup has no saves in it, so nothing was changed.');
+  await replaceSaves(rec.id, rows);
+  return rows.length;
 }
 
 /** Opens the share sheet (iPhone: Save to Files, AirDrop…) or downloads the file. */
