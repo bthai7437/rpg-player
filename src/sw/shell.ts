@@ -4,6 +4,43 @@
  * use them.
  */
 
+import { contentType } from '../shared/mime';
+
+/**
+ * The site's Content Security Policy (the same text as public/_headers and
+ * server/headers.mjs; tests/review-fixes.test.ts checks they stay equal).
+ */
+export const SITE_CSP =
+  "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'";
+
+/**
+ * The same policy without scripts from "blob:" addresses. Only the XP/VX/VX Ace
+ * page needs those (its engine is started from one); the app's own pages don't,
+ * so the offline copy of the app is sent with this stricter one.
+ */
+export const APP_CSP = SITE_CSP.replace("script-src 'self' blob: ", "script-src 'self' ");
+
+export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
+
+/**
+ * The headers for a file from the app's offline copy, made here from its name.
+ * The headers stored next to the copy are never sent: anything on this site (a
+ * game, too) can rewrite them without touching the file's contents, which the
+ * checksum would not notice. A stored header could otherwise drop the security
+ * policy or send the app to another site every time it opens.
+ */
+export function shellHeaders(path: string): Headers {
+  const type = path.endsWith('.webmanifest') ? 'application/manifest+json; charset=utf-8' : contentType(path);
+  return new Headers({
+    'Content-Type': type,
+    'Content-Security-Policy': path.startsWith('/rgss/') ? SITE_CSP : APP_CSP,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': PERMISSIONS_POLICY,
+    'Cache-Control': 'no-cache',
+  });
+}
+
 /**
  * A copy of `res` that doesn't remember being redirected. Some hosts (Cloudflare
  * Pages) answer /index.html with a redirect to /; browsers refuse to show a
