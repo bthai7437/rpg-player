@@ -2,7 +2,8 @@
 import type { ShimApi } from '../runtime/mvmz';
 import { pcServesRgss, rgssPageUrl } from '../runtime/rgss/launch';
 import { blockNativeZoom } from '../runtime/zoom-guard';
-import { getGame, getMeta, putMeta } from '../shared/db';
+import { AUTOSAVE_AREA, AUTOSAVE_KEY, makeAutosave } from '../shared/autosave';
+import { getGame, getMeta, putMeta, putSave } from '../shared/db';
 import { isRgss, type GameRecord } from '../shared/types';
 import { actionSheet, alertDialog, anyModalOpen, dismissModals, toast } from './dialogs';
 import { h, icon, isIOS } from './dom';
@@ -329,6 +330,13 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     void wakeLock?.release().catch(() => {});
     // The game's menu or a message about it must not stay over the library.
     dismissModals();
+    // Leaving the game: autosave it first (it does nothing at the title screen, or mid-event).
+    try {
+      const made = api()?.takeAutosave?.();
+      if (made) void putSave(gameId, AUTOSAVE_AREA, AUTOSAVE_KEY, makeAutosave(String(made.json), Number(made.savedAt))).catch(() => {});
+    } catch {
+      // the game page is gone; its own autosave on leaving still ran
+    }
     if (frame) frame.src = 'about:blank';
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     document.body.classList.remove('playing');
