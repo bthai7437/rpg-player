@@ -61,7 +61,7 @@ export function settingsView(root: HTMLElement): void {
             'section',
             null,
             h('h2', null, 'Install on your iPhone'),
-            h('p', null, 'In Safari, tap the Share button, then "Add to Home Screen". The app then opens full screen and works without Wi-Fi. Games added in Safari and on the home screen are kept separately.'),
+            h('p', null, 'In Safari, Chrome, Edge or Firefox, open the Share menu, then tap "Add to Home Screen". The app then opens full screen and works without Wi-Fi. Games added in a browser tab and on the Home Screen are kept separately.'),
             h('p', null, h('a', { href: '/install.html' }, 'Step-by-step guide')),
           )
         : null,
@@ -196,7 +196,7 @@ export function settingsView(root: HTMLElement): void {
       'p',
       { class: 'small' },
       persisted
-        ? 'Your games are protected: the browser should not clear them to free up space. Keep save backups anyway, and on iPhone play from the Home Screen app (Safari tabs keep their own, separate storage).'
+        ? 'Your games are protected: the browser should not clear them to free up space. Keep save backups anyway, and on iPhone play from the Home Screen app (browser tabs keep their own, separate storage).'
         : 'The browser may clear the app\'s storage if the device runs low on space. Ask it to keep your games:',
     );
     if (persisted) {

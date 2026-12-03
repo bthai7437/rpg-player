@@ -158,7 +158,7 @@ function installHint(): Node | null {
     h(
       'span',
       null,
-      'For the best experience, add RPG Player to your Home Screen: in Safari, tap Share, then "Add to Home Screen". Games and saves added there stay separate from Safari. ',
+      'For the best experience, add RPG Player to your Home Screen: in your browser, open the Share menu, then tap "Add to Home Screen". Games and saves added there stay separate from your browser tabs. ',
       h('a', { href: '/install.html' }, 'How to install'),
     ),
   );
