@@ -574,16 +574,21 @@ function watchBoot() {
   }, BOOT_TIMEOUT_MS);
 }
 
-let saveErrorShown = false;
+let lastSaveErrorToast = 0;
 async function syncSaves(): Promise<void> {
   if (!saves || !rubyStarted) return;
   try {
     await saves.sync();
   } catch (e) {
     console.error('[rgss] saving failed', e);
-    if (!saveErrorShown) {
-      saveErrorShown = true;
-      toast(`Saving failed: ${(e as Error)?.message ?? e}`, { error: true });
+    const text = `Saving failed: ${(e as Error)?.message ?? e}`;
+    addProblem(text);
+    // Shown again (at most every 20 seconds) for as long as it keeps failing: a save that
+    // isn't landing must not go unnoticed after one short message. It is tried again every 2 seconds.
+    const now = Date.now();
+    if (now - lastSaveErrorToast > 20_000) {
+      lastSaveErrorToast = now;
+      toast(text, { error: true, timeout: 8000 });
     }
   }
 }

@@ -36,7 +36,8 @@ interface Known {
 
 export class SaveSync {
   private readonly known = new Map<string, Known>();
-  private busy = false;
+  /** The sync under way, if any (it runs once more when `again` is set). */
+  private running: Promise<number> | null = null;
   private again = false;
   /** A folder couldn't be read during the walk under way. */
   private walkFailed = false;
@@ -117,60 +118,66 @@ export class SaveSync {
    * Copies new and changed files to the save store, and forgets deleted ones.
    * File times only count whole seconds, so files changed in the last few
    * seconds are compared by content too. Returns how many changes were stored.
+   * Called while a sync is under way, it asks that one to look once more and
+   * waits for it, so "sync, then leave the page" never leaves before the
+   * newest save is stored.
    */
-  async sync(): Promise<number> {
-    if (this.busy) {
+  sync(): Promise<number> {
+    if (this.running) {
       this.again = true;
-      return 0;
+      return this.running;
     }
-    this.busy = true;
-    try {
-      let stored = 0;
-      do {
-        this.again = false;
-        const changes: SaveChange[] = [];
-        const seen = new Set<string>();
-        const now = Date.now() / 1000;
-        const updates: Array<[string, Known]> = [];
-        this.walkFailed = false;
-        this.walk('', (rel, full) => {
-          seen.add(rel);
-          const st = this.fs.stat(full);
-          const known = this.known.get(rel);
-          if (known && known.size === st.size && known.mtime === st.mtime && now - st.mtime > 3) return;
-          const data = this.fs.readFile(full);
-          const crc = crc32(data);
-          if (known && known.size === data.length && known.crc === crc) {
-            known.mtime = st.mtime;
-            return;
-          }
-          updates.push([rel, { size: data.length, mtime: st.mtime, crc }]);
-          changes.push({ area: 'fs', key: SAVE_KEY_PREFIX + rel, entry: { v: data.slice(), t: Date.now() } });
-        });
-        // A stored save is removed only when its file is really gone: not when a
-        // folder couldn't be read this time, and only once it was missing twice in a row.
-        const gone: string[] = [];
-        for (const rel of this.known.keys()) {
-          if (seen.has(rel)) this.missed.delete(rel);
-          else if (!this.walkFailed) {
-            const times = (this.missed.get(rel) ?? 0) + 1;
-            if (times >= 2) gone.push(rel);
-            else this.missed.set(rel, times);
-          }
+    const run = this.run().finally(() => {
+      if (this.running === run) this.running = null;
+    });
+    this.running = run;
+    return run;
+  }
+
+  private async run(): Promise<number> {
+    let stored = 0;
+    do {
+      this.again = false;
+      const changes: SaveChange[] = [];
+      const seen = new Set<string>();
+      const now = Date.now() / 1000;
+      const updates: Array<[string, Known]> = [];
+      this.walkFailed = false;
+      this.walk('', (rel, full) => {
+        seen.add(rel);
+        const st = this.fs.stat(full);
+        const known = this.known.get(rel);
+        if (known && known.size === st.size && known.mtime === st.mtime && now - st.mtime > 3) return;
+        const data = this.fs.readFile(full);
+        const crc = crc32(data);
+        if (known && known.size === data.length && known.crc === crc) {
+          known.mtime = st.mtime;
+          return;
         }
-        for (const rel of gone) changes.push({ area: 'fs', key: SAVE_KEY_PREFIX + rel, entry: null });
-        if (changes.length === 0) break;
-        await applySaveChanges(this.gameId, changes);
-        for (const [rel, k] of updates) this.known.set(rel, k);
-        for (const rel of gone) {
-          this.known.delete(rel);
-          this.missed.delete(rel);
+        updates.push([rel, { size: data.length, mtime: st.mtime, crc }]);
+        changes.push({ area: 'fs', key: SAVE_KEY_PREFIX + rel, entry: { v: data.slice(), t: Date.now() } });
+      });
+      // A stored save is removed only when its file is really gone: not when a
+      // folder couldn't be read this time, and only once it was missing twice in a row.
+      const gone: string[] = [];
+      for (const rel of this.known.keys()) {
+        if (seen.has(rel)) this.missed.delete(rel);
+        else if (!this.walkFailed) {
+          const times = (this.missed.get(rel) ?? 0) + 1;
+          if (times >= 2) gone.push(rel);
+          else this.missed.set(rel, times);
         }
-        stored += changes.length;
-      } while (this.again);
-      return stored;
-    } finally {
-      this.busy = false;
-    }
+      }
+      for (const rel of gone) changes.push({ area: 'fs', key: SAVE_KEY_PREFIX + rel, entry: null });
+      if (changes.length === 0) break;
+      await applySaveChanges(this.gameId, changes);
+      for (const [rel, k] of updates) this.known.set(rel, k);
+      for (const rel of gone) {
+        this.known.delete(rel);
+        this.missed.delete(rel);
+      }
+      stored += changes.length;
+    } while (this.again);
+    return stored;
   }
 }

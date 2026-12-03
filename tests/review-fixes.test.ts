@@ -1,7 +1,7 @@
 // Fixes from the security and bug review (December 2026).
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it, vi } from 'vitest';
-import { COVER_MAX_PIXELS, pngSize } from '../src/app/covers';
+import { COVER_MAX_PIXELS, pngSize, safeForCover } from '../src/app/covers';
 import { RestoreError, restoreSaves } from '../src/app/saves';
 import { replaceSaves } from '../src/shared/db';
 import type { GameRecord } from '../src/shared/types';
@@ -10,7 +10,7 @@ import hosted from '../public/_headers?raw';
 import { PERMISSIONS_POLICY, SITE_CSP } from '../server/headers.mjs';
 import { MAX_ENTRIES, ZipError, ZipReader } from '../src/import/zip';
 import { CORE_FILES, CORE_URL, ENGINE_PART_BYTES, coreFileUrls } from '../src/runtime/rgss/core-files';
-import { GAME_CSP, unredirected, withGameHeaders } from '../src/sw/shell';
+import { APP_CSP, GAME_CSP, PERMISSIONS_POLICY as SW_PERMISSIONS_POLICY, shellHeaders, SITE_CSP as SW_SITE_CSP, unredirected, withGameHeaders } from '../src/sw/shell';
 import { blobOf, buildZip, noise } from './zip-builder';
 
 vi.mock('../src/shared/db', async (original) => ({ ...(await original<typeof import('../src/shared/db')>()), replaceSaves: vi.fn(async () => {}), putSave: vi.fn(async () => {}) }));
@@ -155,5 +155,51 @@ describe('cover pictures', () => {
     expect(size.width * size.height).toBeGreaterThan(COVER_MAX_PIXELS);
     expect(pngSize(new Uint8Array(24))).toBeNull();
     expect(pngSize(head.slice(0, 10))).toBeNull();
+  });
+});
+
+// Third review (December 2026).
+describe("headers of the app's offline copy", () => {
+  it('keeps the service worker\'s policy equal to the site\'s', () => {
+    expect(SW_SITE_CSP).toBe(SITE_CSP);
+    expect(SW_PERMISSIONS_POLICY).toBe(PERMISSIONS_POLICY);
+  });
+
+  it('makes the headers from the file name, with the security policy', () => {
+    const page = shellHeaders('/index.html');
+    expect(page.get('Content-Type')).toBe('text/html; charset=utf-8');
+    expect(page.get('Content-Security-Policy')).toBe(APP_CSP);
+    expect(page.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(page.get('Refresh')).toBeNull();
+    expect(shellHeaders('/assets/7zz-abc.wasm').get('Content-Type')).toBe('application/wasm');
+    expect(shellHeaders('/assets/index-abc.js').get('Content-Type')).toMatch(/^text\/javascript/);
+    expect(shellHeaders('/manifest.webmanifest').get('Content-Type')).toMatch(/^application\/manifest\+json/);
+  });
+
+  it('allows blob: scripts only on the XP/VX/VX Ace page', () => {
+    expect(APP_CSP).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(APP_CSP).toContain("worker-src 'self' blob:");
+    expect(shellHeaders('/rgss/index.html').get('Content-Security-Policy')).toBe(SITE_CSP);
+    expect(shellHeaders('/rgss/rgss.js').get('Content-Security-Policy')).toContain("script-src 'self' blob:");
+  });
+});
+
+describe('cover pictures, any file type', () => {
+  const png = (width: number, height: number) => {
+    const head = new Uint8Array(64);
+    head.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const v = new DataView(head.buffer);
+    v.setUint32(16, width);
+    v.setUint32(20, height);
+    return new Blob([head]);
+  };
+
+  it('only decodes PNGs of a sane size', async () => {
+    expect(await safeForCover(png(816, 624))).toBe(true);
+    expect(await safeForCover(png(30000, 30000))).toBe(false);
+    expect(await safeForCover(png(0, 624))).toBe(false);
+    // A JPEG (or anything else) named ".png": its size can't be checked, so it isn't decoded.
+    expect(await safeForCover(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(60).fill(0)])]))).toBe(false);
+    expect(await safeForCover(new Blob([]))).toBe(false);
   });
 });

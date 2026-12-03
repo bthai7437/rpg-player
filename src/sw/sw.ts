@@ -16,7 +16,7 @@ import type { GameManifest, GameRecord } from '../shared/types';
 import { easyRpgRoute } from '../runtime/easyrpg/route';
 import { rgssRoute, serveRgssOffline } from '../runtime/rgss/sw-route';
 import { injectIntoHead, scriptJson } from './inject';
-import { sha256Hex, unredirected, withGameHeaders } from './shell';
+import { sha256Hex, shellHeaders, unredirected, withGameHeaders } from './shell';
 
 declare const self: ServiceWorkerGlobalScope;
 /** The app's files kept offline, with the SHA-256 of each (from scripts/build-extras.mjs). */
@@ -116,7 +116,9 @@ async function serveShell(req: Request, url: URL): Promise<Response> {
  * One of the app's files from the offline copy, checked against the checksum
  * it was built with. Anything on this site (a game, too) can write to the
  * cache, so a changed copy is thrown away and fetched again rather than
- * trusted. Undefined when there is no good copy and the network is out.
+ * trusted. Only the contents come from the copy: its headers are made here
+ * (shellHeaders), because a stored header can be rewritten without changing
+ * the contents. Undefined when there is no good copy and the network is out.
  */
 async function shellFile(path: string): Promise<Response | undefined> {
   const want = __PRECACHE__[path];
@@ -126,7 +128,7 @@ async function shellFile(path: string): Promise<Response | undefined> {
   if (cached) {
     const body = await cached.arrayBuffer();
     if ((await sha256Hex(body)) === want) {
-      return new Response(body, { status: cached.status, statusText: cached.statusText, headers: cached.headers });
+      return new Response(body, { status: 200, headers: shellHeaders(path) });
     }
     console.warn(`[sw] the offline copy of ${path} was changed; fetching it again`);
     await cache.delete(path);
@@ -139,10 +141,11 @@ async function shellFile(path: string): Promise<Response | undefined> {
   }
   if (!res.ok) return res;
   const body = await res.arrayBuffer();
-  const fresh = () => new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
-  // Keep it only if it's the file this version was built with (the site may have a newer one).
-  if ((await sha256Hex(body)) === want) await cache.put(path, fresh());
-  return fresh();
+  // Keep it only if it's the file this version was built with (the site may have a newer one,
+  // which is passed on as the site sent it).
+  if ((await sha256Hex(body)) !== want) return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  await cache.put(path, new Response(body, { status: 200, headers: shellHeaders(path) }));
+  return new Response(body, { status: 200, headers: shellHeaders(path) });
 }
 
 // ---------------------------------------------------------------------------

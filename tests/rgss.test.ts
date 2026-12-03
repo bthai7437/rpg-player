@@ -338,6 +338,31 @@ describe('keeping the save folder and the app in step', () => {
     expect(applySaveChanges).not.toHaveBeenCalled();
   });
 
+  it('waits for a sync under way, which then looks once more', async () => {
+    const { fs, files } = fakeFs();
+    const sync = new SaveSync(fs, 'g1', dir);
+    await sync.fill();
+    let release = () => {};
+    vi.mocked(applySaveChanges).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+    fs.writeFile(`${dir}/Save1.rvdata2`, new Uint8Array([1]));
+    const first = sync.sync();
+    await Promise.resolve();
+    // The game saves again while the first copy is being stored, and the page is left right away.
+    fs.writeFile(`${dir}/Save2.rvdata2`, new Uint8Array([2]));
+    let leaving = false;
+    const second = sync.sync().then((n) => {
+      leaving = true;
+      return n;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(leaving).toBe(false);
+    release();
+    expect(await second).toBe(2);
+    expect(await first).toBe(2);
+    expect(lastChanges().map((c) => c.key)).toEqual(['/game/Save2.rvdata2']);
+    expect(files.size).toBe(2);
+  });
+
   it('stores new, changed and deleted saves', async () => {
     const { fs, files } = fakeFs();
     vi.mocked(getSaves).mockResolvedValue([stored('/game/Save1.rvdata2', new Uint8Array([1, 2, 3]))]);
@@ -414,21 +439,5 @@ describe('keeping the save folder and the app in step', () => {
     fs.writeFile(`${dir}/Save2.rxdata`, new Uint8Array([2]));
     expect(await sync.sync()).toBe(1);
     expect(lastChanges()[0].key).toBe('/game/Save2.rxdata');
-  });
-
-  it('runs again instead of twice at once', async () => {
-    const { fs } = fakeFs();
-    const sync = new SaveSync(fs, 'g1', dir);
-    await sync.fill();
-    let release!: () => void;
-    vi.mocked(applySaveChanges).mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
-    fs.writeFile(`${dir}/Save1.rxdata`, new Uint8Array([1]));
-    const first = sync.sync();
-    await Promise.resolve();
-    fs.writeFile(`${dir}/Save2.rxdata`, new Uint8Array([2]));
-    expect(await sync.sync()).toBe(0); // busy: the first one goes again
-    release();
-    expect(await first).toBe(2);
-    expect(vi.mocked(applySaveChanges).mock.calls.map((c) => c[1].map((x) => x.key))).toEqual([['/game/Save1.rxdata'], ['/game/Save2.rxdata']]);
   });
 });

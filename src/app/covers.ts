@@ -163,9 +163,15 @@ export function pngSize(head: Uint8Array): { width: number; height: number } | n
   return { width: v.getUint32(16), height: v.getUint32(20) };
 }
 
-async function tooBigToDecode(blob: Blob): Promise<boolean> {
+/**
+ * Whether a picture may be decoded for a cover: a PNG (title screens and icons
+ * always are) of a sane size. Anything else is refused unread, since only a
+ * PNG's size can be checked here before decoding: a huge JPEG or WebP named
+ * ".png" would otherwise slip past the size limit.
+ */
+export async function safeForCover(blob: Blob): Promise<boolean> {
   const size = pngSize(new Uint8Array(await blob.slice(0, 24).arrayBuffer()));
-  return !!size && size.width * size.height > COVER_MAX_PIXELS;
+  return !!size && size.width > 0 && size.height > 0 && size.width * size.height <= COVER_MAX_PIXELS;
 }
 
 async function render(layers: Array<Blob | null>, maxWidth: number): Promise<Blob> {
@@ -173,7 +179,7 @@ async function render(layers: Array<Blob | null>, maxWidth: number): Promise<Blo
   for (const b of layers) {
     if (!b) continue;
     try {
-      if (await tooBigToDecode(b)) throw new Error('The picture is too big for a cover.');
+      if (!(await safeForCover(b))) throw new Error("The picture can't be used for a cover.");
       bitmaps.push(await createImageBitmap(b));
     } catch (e) {
       if (bitmaps.length === 0) throw e; // the background must decode
