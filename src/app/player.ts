@@ -4,13 +4,13 @@ import { pcServesRgss, rgssPageUrl } from '../runtime/rgss/launch';
 import { blockNativeZoom } from '../runtime/zoom-guard';
 import { getGame, getMeta, putMeta } from '../shared/db';
 import { isRgss, type GameRecord } from '../shared/types';
-import { actionSheet, alertDialog, dismissModals, toast } from './dialogs';
+import { actionSheet, alertDialog, anyModalOpen, dismissModals, toast } from './dialogs';
 import { h, icon, isIOS } from './dom';
 import { controllerDialog, startGamepads, type GamepadInput } from './gamepad';
 import { createPinchZoom, type PinchZoom } from './pinch-zoom';
 import { navigate } from './router';
 import { onMissingFile, serviceWorkerReady, setUpdatePromptSuppressed } from './sw-client';
-import { createTouchControls, disposeTouchControls, editTouchControls, isEditingTouchControls, type TouchLayout } from './touch-controls';
+import { createTouchControls, disposeTouchControls, editTouchControls, followMenuButton, isEditingTouchControls, type TouchLayout } from './touch-controls';
 
 interface GameMessage {
   source: 'rpgp-game';
@@ -39,6 +39,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
   let touchLayout: TouchLayout | null = null;
   let zoom: PinchZoom | null = null;
   let stopWatchingZoom = () => {};
+  let stopMenuButton = () => {};
   let gamepad: GamepadInput | null = null;
   /** The touch controls were hidden because a controller connected; they come back when it goes. */
   let padHidControls = false;
@@ -196,6 +197,10 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     gamepad = pad;
     const pinch = createPinchZoom(frame);
     zoom = pinch;
+    // Two fingers tapping the game open the game menu, unless a menu or message is already up.
+    pinch.twoFingerTap = () => {
+      if (!disposed && !anyModalOpen() && !(controls && isEditingTouchControls(controls))) openMenu(game);
+    };
     frame.addEventListener('load', () => {
       if (disposed) return;
       frame?.contentWindow?.focus();
@@ -217,6 +222,8 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     if (disposed) return;
     if (showControls && pad.connected) padHidControls = true;
     else if (showControls) toggleControls(true);
+    // The menu button goes where it was moved to in "Adjust touch controls".
+    stopMenuButton = followMenuButton(menuBtn, () => touchLayout);
     void lockScreen();
   })();
 
@@ -224,6 +231,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     if (on && !controls) {
       controls = createTouchControls(api, {
         layout: touchLayout,
+        menuButton: stage.querySelector<HTMLElement>('.player-menu-btn') ?? undefined,
         onSave: (layout) => {
           // Kept for this game, and as the starting point for games not adjusted yet.
           touchLayout = layout;
@@ -314,6 +322,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
     document.removeEventListener('visibilitychange', onVisible);
     offMissing();
     stopWatchingZoom();
+    stopMenuButton();
     gamepad?.dispose();
     zoom?.dispose();
     unblockZoom();

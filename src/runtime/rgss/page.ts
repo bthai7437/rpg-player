@@ -14,11 +14,11 @@
  * Built to dist/rgss/rgss.js by scripts/build-extras.mjs.
  */
 import appCss from '../../app/styles.css?inline';
-import { actionSheet, alertDialog, toast } from '../../app/dialogs';
+import { actionSheet, alertDialog, anyModalOpen, toast } from '../../app/dialogs';
 import { formatBytes, h, icon, isIOS } from '../../app/dom';
 import { controllerDialog, startGamepads } from '../../app/gamepad';
 import { createPinchZoom } from '../../app/pinch-zoom';
-import { createTouchControls, disposeTouchControls, editTouchControls, isEditingTouchControls, type TouchLayout } from '../../app/touch-controls';
+import { createTouchControls, disposeTouchControls, editTouchControls, followMenuButton, isEditingTouchControls, type TouchLayout } from '../../app/touch-controls';
 import { getGame, getManifest, getMeta, putMeta } from '../../shared/db';
 import type { GameManifest } from '../../shared/types';
 import type { ShimApi } from '../mvmz';
@@ -163,6 +163,10 @@ document.body.append(stage);
 blockNativeZoom(document);
 const zoom = createPinchZoom(canvas);
 zoom.watch(window, (target) => target === canvas);
+// Two fingers tapping the game open the game menu, unless a menu or message is already up.
+zoom.twoFingerTap = () => {
+  if (!anyModalOpen() && !(controls && isEditingTouchControls(controls))) openMenu();
+};
 
 (window as unknown as { __rgss: unknown }).__rgss = { timings, problems, logTail, get nostalgist() { return nostalgist; } };
 
@@ -529,6 +533,8 @@ async function boot(): Promise<void> {
   touchLayout = (await getMeta<TouchLayout>(`touch-layout:${game.id}`)) ?? (await getMeta<TouchLayout>('touch-layout')) ?? null;
   if (showControls && pad.connected) padHidControls = true;
   else if (showControls) toggleControls(true);
+  // The menu button goes where it was moved to in "Adjust touch controls".
+  followMenuButton(menuBtn, () => touchLayout);
   zoom.enabled = (await getMeta<boolean>('pinch-zoom')) ?? false;
   for (const w of warnings) toast(w, { error: true, timeout: 12000 });
 }
@@ -635,6 +641,7 @@ function toggleControls(on: boolean) {
   if (on && !controls) {
     controls = createTouchControls(() => gameApi, {
       layout: touchLayout,
+      menuButton: menuBtn,
       onSave: (layout) => {
         // Kept for this game, and as the starting point for games not adjusted yet (as in player.ts).
         touchLayout = layout;
