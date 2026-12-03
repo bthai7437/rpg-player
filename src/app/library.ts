@@ -159,7 +159,7 @@ function installHint(): Node | null {
     h(
       'span',
       null,
-      'For the best experience, add RPG Player to your Home Screen: in your browser, open the Share menu, then tap "Add to Home Screen". Games and saves added there stay separate from your browser tabs, and are kept: in a Safari tab, iPhone can clear a site\'s games and saves after about a week without a visit. ',
+      'Add RPG Player to your Home Screen (Share, then "Add to Home Screen"). In a browser tab, iPhone can delete your games and saves after a week without a visit. ',
       h('a', { href: '/install.html' }, 'How to install'),
     ),
   );
@@ -192,7 +192,8 @@ export async function addGame(file: File, refresh: () => Promise<void> | void): 
     const out = await running.done;
     dlg.close();
     await refresh();
-    const extra = out.savesImported ? ` ${out.savesImported} saves from the PC version came with it.` : '';
+    const n = out.savesImported;
+    const extra = n ? ` ${n} save${n === 1 ? '' : 's'} from the PC version came with it.` : '';
     toast(`Added ${out.game.title}.${extra}`);
     // XP, VX and VX Ace: the engine and RTP from the PC now, so the game can start offline.
     if (isRgss(out.game.engine)) void getRgssGameReady(out.game);
