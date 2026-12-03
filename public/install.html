@@ -38,6 +38,14 @@
   }
   ul { margin: 0; padding-left: 20px; }
   ul li { margin-bottom: 6px; }
+  .jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+  .jump a {
+    padding: 8px 14px; border-radius: 999px; border: 1px solid #2d323d;
+    background: #1a1d24; color: #eef0f4; text-decoration: none; font-size: 15px;
+  }
+  .jump a.mine { border-color: #e8b24a; color: #e8b24a; }
+  section { scroll-margin-top: 16px; }
+  section.mine h2::after { content: " (this device)"; color: #9aa3b2; font-weight: 400; font-size: 15px; }
   .note { color: #9aa3b2; font-size: 15px; }
   a { color: #e8b24a; }
   .btn {
@@ -54,6 +62,13 @@
     <h1>Install RPG Player</h1>
   </header>
 
+  <nav class="jump" aria-label="Jump to your device">
+    <a href="#iphone">iPhone and iPad</a>
+    <a href="#android">Android</a>
+    <a href="#computer">Computer</a>
+  </nav>
+
+  <section id="iphone">
   <h2>iPhone and iPad</h2>
   <ol>
     <li>Open <strong>rpg-player.pages.dev</strong> in Safari, Chrome, Edge or Firefox.</li>
@@ -62,17 +77,25 @@
     <li>Play from the Home Screen icon.</li>
   </ol>
 
+  </section>
+
+  <section id="android">
   <h2>Android</h2>
   <ol>
     <li>Open <strong>rpg-player.pages.dev</strong> in Chrome.</li>
     <li>Tap <strong>⋮</strong>, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
   </ol>
 
+  </section>
+
+  <section id="computer">
   <h2>Computer</h2>
   <ol>
     <li>Open <strong>rpg-player.pages.dev</strong> in Chrome or Edge.</li>
     <li>Click the install icon in the address bar. (Safari on Mac: <strong>File &gt; Add to Dock</strong>.)</li>
   </ol>
+
+  </section>
 
   <h2>Add a game</h2>
   <ol>
@@ -102,5 +125,6 @@
     RPG Maker is a trademark of Gotcha Gotcha Games and KADOKAWA. RPG Player is not affiliated with them.
   </footer>
 </main>
+<script src="/install.js"></script>
 </body>
 </html>
