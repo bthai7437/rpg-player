@@ -27,6 +27,21 @@ export function settingsView(root: HTMLElement): void {
         h('button', { class: 'icon-btn', 'aria-label': 'Back', onClick: () => (history.length > 1 ? history.back() : navigate('/', true)) }, icon('back')),
         h('h1', null, 'Settings'),
       ),
+      !isStandalone
+        ? h(
+            'section',
+            null,
+            h('h2', null, 'Install the app'),
+            h(
+              'p',
+              null,
+              isIOS
+                ? 'Open the Share menu, then tap "Add to Home Screen". The app then opens full screen, works offline and keeps your games. Games in a browser tab are kept separately.'
+                : 'Choose Install app from the browser menu, or click the install icon in the address bar. The app then opens in its own window and works offline.',
+            ),
+            h('p', null, h('a', { href: '/install.html' }, 'Step-by-step guide')),
+          )
+        : null,
       h('section', null, h('h2', null, 'Storage'), storage, protect),
       h(
         'section',
@@ -35,7 +50,7 @@ export function settingsView(root: HTMLElement): void {
         h(
           'p',
           { class: 'small' },
-          'Many 2000, 2003, XP, VX and VX Ace games use pictures and sounds from RPG Maker\'s RTP instead of carrying their own. The RTPs are copyrighted, so RPG Player can\'t include them, but you can add your own copy here once and every game will use it.',
+          'Many 2000, 2003, XP, VX and VX Ace games need RPG Maker\'s RTP. RPG Player can\'t include it, so add your own copy here once and every game will use it.',
         ),
         rtpList,
         h(
@@ -64,60 +79,50 @@ export function settingsView(root: HTMLElement): void {
         h(
           'p',
           { class: 'small' },
-          'Xbox, PlayStation and other Bluetooth controllers work in every game. Pair one in your device\'s Bluetooth settings, start a game, and press any button on it. The touch controls hide while a controller is connected.',
+          'Pair a Bluetooth controller (Xbox, PlayStation and others), start a game and press any button. Touch controls hide while it is connected.',
         ),
         h('button', { class: 'btn secondary', onClick: () => void controllerDialog() }, 'Controller buttons'),
       ),
-      !isStandalone
-        ? h(
-            'section',
-            null,
-            h('h2', null, 'Install the app'),
-            h(
-              'p',
-              null,
-              isIOS
-                ? 'In Safari, Chrome, Edge or Firefox, open the Share menu, then tap "Add to Home Screen". The app then opens full screen and works without Wi-Fi. Games added in a browser tab and on the Home Screen are kept separately.'
-                : 'In Chrome or Edge, choose Install app (or Add to Home screen) from the browser menu, or click the install icon in the address bar. The app then opens in its own window and works without Wi-Fi.',
-            ),
-            h('p', null, h('a', { href: '/install.html' }, 'Step-by-step guide')),
-          )
-        : null,
       h('section', null, h('h2', null, 'App'), appInfo),
       h(
         'section',
         null,
         h('h2', null, 'About'),
-        h('p', null, 'RPG Player plays games made with RPG Maker MV, MZ, 2000, 2003, XP, VX and VX Ace. Games and saves stay on this device: nothing is uploaded.'),
+        h('p', null, 'Plays RPG Maker MV, MZ, 2000, 2003, XP, VX and VX Ace games. Games and saves stay on this device.'),
         h(
           'p',
           { class: 'small' },
-          'RPG Player is free software: you can share and change it under the GNU General Public License, version 3 or later. ',
+          'Free software under the GNU GPL, version 3 or later. ',
           h('a', { href: SOURCE_URL, target: '_blank', rel: 'noopener' }, 'Source code'),
           '.',
         ),
-        h('p', { class: 'small' }, 'RPG Maker is a trademark of Gotcha Gotcha Games and KADOKAWA. This app is not affiliated with them.'),
-        h('p', { class: 'small' }, 'Includes fflate (MIT License) by Arjun Barrett.'),
+        h('p', { class: 'small' }, 'RPG Maker is a trademark of Gotcha Gotcha Games and KADOKAWA. RPG Player is not affiliated with them.'),
         h(
-          'p',
-          { class: 'small' },
-          '.rar and .7z games are unpacked with 7-Zip by Igor Pavlov (GNU LGPL; its RAR code is based on unRAR by Alexander Roshal): ',
-          h('a', { href: '/licenses/7-zip/SOURCE.txt', target: '_blank', rel: 'noopener' }, 'source code and license'),
-          '.',
-        ),
-        h(
-          'p',
-          { class: 'small' },
-          'RPG Maker 2000 and 2003 games run in EasyRPG Player by the EasyRPG Project (GNU GPL version 3 or later): ',
-          h('a', { href: '/runtime/easyrpg-player/SOURCE.txt', target: '_blank', rel: 'noopener' }, 'source code and license'),
-          '.',
-        ),
-        h(
-          'p',
-          { class: 'small' },
-          'RPG Maker XP, VX and VX Ace games run in mkxp-z (GNU GPL version 2 or later) with Ruby, inside the RetroArch web player (GNU GPL version 3), started by Nostalgist.js by arianrhodsandlot (MIT License): ',
-          h('a', { href: '/licenses/mkxp-z/SOURCE.txt', target: '_blank', rel: 'noopener' }, 'source code and licenses'),
-          '.',
+          'details',
+          { class: 'small licences' },
+          h('summary', null, 'Licences'),
+          h('p', { class: 'small' }, 'Includes fflate (MIT License) by Arjun Barrett.'),
+          h(
+            'p',
+            { class: 'small' },
+            '.rar and .7z games are unpacked with 7-Zip by Igor Pavlov (GNU LGPL; its RAR code is based on unRAR by Alexander Roshal): ',
+            h('a', { href: '/licenses/7-zip/SOURCE.txt', target: '_blank', rel: 'noopener' }, 'source code and license'),
+            '.',
+          ),
+          h(
+            'p',
+            { class: 'small' },
+            'RPG Maker 2000 and 2003 games run in EasyRPG Player by the EasyRPG Project (GNU GPL version 3 or later): ',
+            h('a', { href: '/runtime/easyrpg-player/SOURCE.txt', target: '_blank', rel: 'noopener' }, 'source code and license'),
+            '.',
+          ),
+          h(
+            'p',
+            { class: 'small' },
+            'RPG Maker XP, VX and VX Ace games run in mkxp-z (GNU GPL version 2 or later) with Ruby, inside the RetroArch web player (GNU GPL version 3), started by Nostalgist.js by arianrhodsandlot (MIT License): ',
+            h('a', { href: '/licenses/mkxp-z/SOURCE.txt', target: '_blank', rel: 'noopener' }, 'source code and licenses'),
+            '.',
+          ),
         ),
       ),
     ),
@@ -214,8 +219,8 @@ export function settingsView(root: HTMLElement): void {
       'p',
       { class: 'small' },
       persisted
-        ? 'Your games are protected: the browser should not clear them to free up space. Keep save backups anyway, and on iPhone play from the Home Screen app (browser tabs keep their own, separate storage).'
-        : 'The browser may clear the app\'s storage if the device runs low on space. On iPhone, Safari can also clear a site\'s games and saves after about a week without a visit, unless the app is on the Home Screen. Ask it to keep your games:',
+        ? 'Your games are protected from being cleared. Still back up your saves.'
+        : 'The browser may delete games and saves to free up space. On iPhone, Safari also deletes them after a week without a visit, unless you play from the Home Screen.',
     );
     if (persisted) {
       protect.replaceChildren(note);

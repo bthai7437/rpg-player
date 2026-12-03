@@ -270,6 +270,7 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
   background: rgba(26, 29, 36, 0.95); border: 1px solid var(--line); border-radius: var(--radius);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); color: var(--text);
 }
+.tc-panel [hidden] { display: none !important; }
 .tc-panel.faded { opacity: 0.25; pointer-events: none; }
 .tc-panel h2 { margin: 0; font-size: 17px; }
 .tc-panel p { margin: 0; font-size: 14px; color: var(--muted); }
@@ -277,7 +278,6 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 .tc-row { display: grid; grid-template-columns: 78px 1fr 44px; align-items: center; gap: 10px; font-size: 15px; }
 .tc-row input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 .tc-row output { text-align: right; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.tc-row.off { opacity: 0.4; }
 /* 16px text, or iOS zooms in on the list when it opens. */
 .tc-row select {
   grid-column: span 2; width: 100%; min-width: 0; height: 36px; padding: 0 30px 0 10px;
@@ -310,3 +310,7 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 .rtp-help summary { cursor: pointer; color: var(--text); }
 .rtp-help ol { padding-left: 20px; margin: 8px 0; }
 .rtp-help li { margin-bottom: 6px; overflow-wrap: anywhere; }
+
+/* Settings: licence credits, folded away */
+.licences summary { cursor: pointer; color: var(--text); margin-bottom: 8px; }
+.licences p { margin-top: 8px; }
