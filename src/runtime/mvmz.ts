@@ -19,7 +19,11 @@
  *  - Hides game controllers from the game: the app reads them instead, with
  *    the player's button choices.
  *  - Reports errors to the app.
+ *  - Autosave: saves the game to a slot of its own when the player leaves
+ *    (and every few minutes), and offers "Continue from autosave" at the start
+ *    (src/shared/autosave.ts).
  */
+import { AUTOSAVE_AREA, AUTOSAVE_EVERY_MS, AUTOSAVE_KEY, autosaveTimeText, isAutosave, makeAutosave, type Autosave } from '../shared/autosave';
 import { applySaveChanges, getMeta, openDB, putMeta, setDbOpener, type SaveChange } from '../shared/db';
 import { fromJsonSafe } from '../shared/encode';
 import type { SaveArea } from '../shared/types';
@@ -53,6 +57,12 @@ export interface ShimApi {
   /** The keys this game can take from key(), when that is fewer than all of KEYBOARD_KEYS. */
   keys?: readonly string[];
   started(): boolean;
+  /**
+   * MV and MZ: the game as it is now, for the autosave slot, or null when it
+   * can't be saved right now (title screen, an event or message under way,
+   * saving turned off by the game, nothing played since the last autosave).
+   */
+  takeAutosave?(): { savedAt: number; json: string } | null;
 }
 
 declare global {
@@ -105,7 +115,16 @@ declare global {
 
   // ---- Saved values, shared by localStorage, localforage and PC-mode files ----
   const areas: Record<SaveArea, AreaMap> = { ls: new Map(), lf: new Map(), fs: new Map() };
-  for (const [area, key, value, t] of cfg.saves ?? []) areas[area]?.set(key, { v: fromJsonSafe(value), t });
+  // The autosave is the app's, not the game's: kept out of the game's storage.
+  let autosave: Autosave | null = null;
+  for (const [area, key, value, t] of cfg.saves ?? []) {
+    if (area === AUTOSAVE_AREA && key === AUTOSAVE_KEY) {
+      const v = fromJsonSafe(value);
+      if (isAutosave(v)) autosave = v;
+      continue;
+    }
+    areas[area]?.set(key, { v: fromJsonSafe(value), t });
+  }
 
   // Changes are written in one transaction per moment, so a save that renames
   // and rewrites files (as MZ's PC version does) lands all at once.
@@ -221,6 +240,26 @@ declare global {
     `<div style="display:inline-block;font:700 17px/1 system-ui,-apple-system,sans-serif;padding:14px 26px;border-radius:999px;background:#fff;color:#111">${touch ? 'Tap to start' : 'Click to start'}</div>` +
     `</div>`;
   (overlay.firstElementChild!.firstElementChild as HTMLElement).textContent = cfg.title;
+  if (autosave) {
+    const saved = autosave;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'rpgp-continue';
+    btn.style.cssText =
+      'display:block;margin:18px auto 0;font:600 16px/1.2 system-ui,-apple-system,sans-serif;padding:12px 22px;' +
+      'border-radius:999px;border:2px solid #fff;background:transparent;color:#fff;cursor:pointer';
+    btn.textContent = 'Continue from autosave';
+    const when = document.createElement('div');
+    when.style.cssText = 'font:400 13px/1.3 system-ui,-apple-system,sans-serif;opacity:.75;margin-top:6px';
+    when.textContent = `Saved ${autosaveTimeText(saved.savedAt)}`;
+    btn.appendChild(when);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      start();
+      continueFrom(saved);
+    });
+    overlay.firstElementChild!.appendChild(btn);
+  }
   // Styled by a rule (see "Page behaviour" below), not inline: MV's Graphics.initialize
   // sets every inline z-index in the page to 0, which hid this behind the game.
   const swallow = (e: Event) => e.stopPropagation();
@@ -317,7 +356,115 @@ declare global {
       w.SceneManager.terminate = () => toApp({ type: 'exit' });
     }
     routeLocalforage();
+    startAutosave();
     toApp({ type: 'loaded' });
+  }
+
+  // ---- Autosave (src/shared/autosave.ts) ----
+  let lastAutosave = 0;
+  /** The player pressed something since the last autosave (so there may be something new to save). */
+  let playedSince = false;
+  for (const type of ['keydown', 'pointerdown', 'touchstart', 'mousedown']) {
+    window.addEventListener(type, () => void (playedSince = true), { capture: true, passive: true });
+  }
+
+  /** On the map, with no event, message or scene change under way, and saving allowed by the game. */
+  function canAutosave(): boolean {
+    const SM = w.SceneManager;
+    if (!isStarted || !SM || !w.Scene_Map || !w.DataManager || !w.JsonEx || !w.$gameSystem) return false;
+    if (!(SM._scene instanceof w.Scene_Map)) return false;
+    if (typeof SM.isSceneChanging === 'function' && SM.isSceneChanging()) return false;
+    if (w.$gameMap?.isEventRunning?.() || w.$gameMessage?.isBusy?.() || w.$gamePlayer?.isTransferring?.()) return false;
+    if (typeof w.$gameSystem.isSaveEnabled === 'function' && !w.$gameSystem.isSaveEnabled()) return false;
+    return true;
+  }
+
+  /** The game's save contents, made the way its own Save command makes them (so plugins add theirs). */
+  function takeAutosave(): { savedAt: number; json: string } | null {
+    if (!playedSince || !canAutosave()) return null;
+    const sys = w.$gameSystem;
+    const count = sys._saveCount;
+    try {
+      sys.onBeforeSave?.();
+    } finally {
+      // An autosave isn't one of the player's saves: the game's save count stays as it was.
+      sys._saveCount = count;
+    }
+    const json = w.JsonEx.stringify(w.DataManager.makeSaveContents());
+    if (typeof json !== 'string') return null;
+    playedSince = false;
+    lastAutosave = Date.now();
+    return { savedAt: lastAutosave, json };
+  }
+
+  let autosaveFailed = false;
+  function autosaveNow(): void {
+    let made: { savedAt: number; json: string } | null;
+    try {
+      made = takeAutosave();
+    } catch (e) {
+      if (!autosaveFailed) toApp({ type: 'error', message: `Autosave failed: ${(e as Error)?.message ?? e}` });
+      autosaveFailed = true;
+      return;
+    }
+    if (!made) return;
+    const value = makeAutosave(made.json, made.savedAt);
+    autosave = value;
+    // Written at once, not batched: the app may be stopped any moment after it is hidden.
+    applySaveChanges(gameId, [{ area: AUTOSAVE_AREA, key: AUTOSAVE_KEY, entry: { v: value, t: made.savedAt } }]).catch(saveFailed);
+  }
+
+  function startAutosave() {
+    if (!w.DataManager?.makeSaveContents || !w.JsonEx) return;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') autosaveNow();
+    });
+    window.addEventListener('pagehide', autosaveNow);
+    setInterval(() => {
+      if (document.visibilityState === 'visible' && Date.now() - lastAutosave >= AUTOSAVE_EVERY_MS) autosaveNow();
+    }, 5000);
+  }
+
+  /** Loads the autosave once the game has reached its title screen (or wherever it starts), as its Load command would. */
+  function continueFrom(saved: Autosave) {
+    const began = Date.now();
+    const timer = setInterval(() => {
+      const SM = w.SceneManager;
+      const DM = w.DataManager;
+      const ready =
+        SM?._scene &&
+        !(w.Scene_Boot && SM._scene instanceof w.Scene_Boot) &&
+        !(typeof SM.isSceneChanging === 'function' && SM.isSceneChanging()) &&
+        (typeof DM?.isDatabaseLoaded !== 'function' || DM.isDatabaseLoaded());
+      if (!ready) {
+        if (Date.now() - began > 60_000) clearInterval(timer);
+        return;
+      }
+      clearInterval(timer);
+      try {
+        DM.createGameObjects();
+        DM.extractSaveContents(w.JsonEx.parse(saved.json));
+        DM.correctDataErrors?.();
+        // A newer version of the game: reload the map, as loading a save does.
+        try {
+          w.Scene_Load?.prototype.reloadMapIfUpdated?.call({});
+        } catch {
+          // fine
+        }
+        w.$gameSystem.onAfterLoad();
+        SM.goto(w.Scene_Map);
+        lastAutosave = Date.now();
+      } catch (e) {
+        toApp({ type: 'error', message: `Could not continue from autosave: ${(e as Error)?.message ?? e}` });
+        // Back to a clean start: the title screen.
+        try {
+          DM.setupNewGame?.();
+          if (w.Scene_Title) SM.goto(w.Scene_Title);
+        } catch {
+          // fine
+        }
+      }
+    }, 100);
   }
 
   // ---- MZ saves: localforage -> per-game store ----
@@ -546,5 +693,12 @@ declare global {
       if (k) fireKey(k[0], code, k[1], down);
     },
     started: () => isStarted,
+    takeAutosave: () => {
+      try {
+        return takeAutosave();
+      } catch {
+        return null;
+      }
+    },
   };
 })();

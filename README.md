@@ -125,6 +125,12 @@ clearing that browser's website data deletes them.
 - **Settings > Protect my games** asks the device not to clear the app's storage
   when space runs low.
 
+**Autosave (MV and MZ games):** when you leave the app or go back to the
+library, the game is saved to a separate autosave slot (and every few minutes
+while you play). It never overwrites your own saves. Next time, tap **Continue
+from autosave** on the start screen. It only saves when you're walking around
+the map, not during a scene or message. Save backups include it.
+
 ## Source code and licence
 
 RPG Player is free software under the GNU General Public License, version 3 or
