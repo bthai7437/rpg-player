@@ -86,6 +86,19 @@ export async function listGames(): Promise<GameRecord[]> {
 }
 
 export async function putGame(rec: GameRecord): Promise<void> {
+  // Never save a cover Blob: Safari loses its data when a record holding a Blob
+  // read from IndexedDB is saved again (see app/covers.ts). The library turns
+  // older covers into bytes first; this catches any other path, in place, so the
+  // caller's copy doesn't keep a Blob whose file this save deletes.
+  if (typeof Blob !== 'undefined' && rec.cover instanceof Blob) {
+    const bytes = await rec.cover.arrayBuffer().catch(() => null);
+    if (bytes?.byteLength) {
+      rec.cover = bytes;
+    } else {
+      delete rec.cover;
+      delete rec.coverFit;
+    }
+  }
   const s = await store('games', 'readwrite');
   await reqToPromise(s.put(rec));
 }

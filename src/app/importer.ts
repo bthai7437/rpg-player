@@ -174,7 +174,7 @@ async function finish(gameId: string, file: File, result: ImportResult): Promise
   if (manifest) {
     const cover = await makeCover(gameId, manifest, result.system).catch(() => undefined);
     if (cover) {
-      game.cover = cover.blob;
+      game.cover = cover.bytes;
       game.coverFit = cover.fit;
     }
   }

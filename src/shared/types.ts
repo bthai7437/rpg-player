@@ -41,8 +41,12 @@ export interface GameRecord {
   fileCount: number;
   /** Entry page relative to the game root, normally "index.html". */
   entry: string;
-  /** Small cover image made from the title screen. */
-  cover?: Blob;
+  /**
+   * Small cover image made from the title screen: JPEG bytes. Older versions
+   * stored a Blob, which Safari can lose when the record is saved again; the
+   * library turns those into bytes (see app/covers.ts).
+   */
+  cover?: ArrayBuffer | Blob;
   /** "contain" when the cover is only the game's icon rather than a title screen. */
   coverFit?: 'cover' | 'contain';
   /** The archive the game came from. */

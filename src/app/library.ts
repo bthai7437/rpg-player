@@ -3,6 +3,7 @@ import { encodingLabel, TEXT_ENCODINGS } from '../runtime/easyrpg/game-info';
 import { getRgssGameReady } from '../runtime/rgss/prepare';
 import { getSaves, listGames, putGame } from '../shared/db';
 import { ENGINE_LABELS, isRgss, type GameRecord } from '../shared/types';
+import { coverUrl, upgradeCovers } from './covers';
 import { actionSheet, alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
 import { deleteGame, ImportFailure, importGame, type ImportProgress } from './importer';
@@ -39,6 +40,7 @@ const pickerAccept = (types: string): string | undefined => (isIOS ? undefined :
 
 export function libraryView(root: HTMLElement): () => void {
   const urls: string[] = [];
+  let disposed = false;
   const grid = h('div', { class: 'grid' });
   const fileInput = h('input', {
     type: 'file',
@@ -91,6 +93,9 @@ export function libraryView(root: HTMLElement): () => void {
 
   async function refresh() {
     const games = await listGames();
+    // Covers from older versions are Blobs; they become bytes before anything saves these records again.
+    await upgradeCovers(games);
+    if (disposed) return;
     games.sort((a, b) => (b.lastPlayedAt ?? b.addedAt) - (a.lastPlayedAt ?? a.addedAt));
     for (const u of urls.splice(0)) URL.revokeObjectURL(u);
     grid.replaceChildren();
@@ -111,13 +116,16 @@ export function libraryView(root: HTMLElement): () => void {
   }
 
   function card(g: GameRecord): HTMLElement {
+    const letter = () => h('span', { class: 'placeholder' }, (g.title.trim()[0] ?? '?').toUpperCase());
     let cover: Node;
     if (g.cover) {
-      const url = URL.createObjectURL(g.cover);
+      const url = coverUrl(g.cover);
       urls.push(url);
-      cover = h('img', { src: url, alt: '', class: g.coverFit === 'contain' ? 'contain' : '' });
+      // A picture that can't be shown falls back to the letter, never a broken-image icon.
+      const img = h('img', { src: url, alt: '', class: g.coverFit === 'contain' ? 'contain' : '', onError: () => img.replaceWith(letter()) });
+      cover = img;
     } else {
-      cover = h('span', { class: 'placeholder' }, (g.title.trim()[0] ?? '?').toUpperCase());
+      cover = letter();
     }
     return h(
       'article',
@@ -136,6 +144,7 @@ export function libraryView(root: HTMLElement): () => void {
   if (new URLSearchParams(location.search).has('dev')) exposeDevTools(refresh);
 
   return () => {
+    disposed = true;
     for (const u of urls) URL.revokeObjectURL(u);
   };
 }
