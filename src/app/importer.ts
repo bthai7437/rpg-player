@@ -1,7 +1,7 @@
 /** Adds a game to the library: runs the import worker, then makes the cover and imports PC saves. */
 import type { ImportErrorCode, ImportMessage, ImportPhase, ImportResult } from '../import/protocol';
 import { deleteGameRecords, deleteMeta, getManifest, listGames, putGame } from '../shared/db';
-import { removeGameFiles, storedGameIds } from '../shared/opfs';
+import { removeGameFiles, removeGameFilesStepwise, storedGameIds } from '../shared/opfs';
 import { listRtps } from '../shared/rtp';
 import type { Engine, GameRecord } from '../shared/types';
 import { makeCover } from './covers';
@@ -205,7 +205,13 @@ async function finish(gameId: string, file: File, result: ImportResult): Promise
 }
 
 /** Removes a game, its files, its saves and any databases it made. */
-export async function deleteGame(gameId: string): Promise<void> {
+/**
+ * Removes a game, its saves and its settings. `onProgress` gets how many of
+ * its files are gone so far.
+ */
+export async function deleteGame(gameId: string, onProgress?: (filesDone: number) => void): Promise<void> {
+  let done = 0;
+  if (onProgress) await removeGameFilesStepwise(gameId, () => onProgress(++done));
   await removeGameFiles(gameId);
   await deleteGameRecords(gameId);
   // Per-game settings kept outside the game's record.

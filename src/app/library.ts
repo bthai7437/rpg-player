@@ -244,9 +244,35 @@ function options(g: GameRecord, refresh: () => Promise<void>) {
           'Delete',
           true,
         );
-        if (!ok) return;
-        await deleteGame(g.id);
-        forgetGameInWorker(g.id);
+        if (!ok || busy) return;
+        busy = true;
+        // No Cancel: a half-deleted game can't be played anyway.
+        const dlg = progressDialog(`Deleting ${g.title}`);
+        dlg.update('Deleting files…', null);
+        let shown = 0;
+        let frame = 0;
+        const show = (n: number) => {
+          shown = n;
+          if (frame) return;
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            const total = Math.max(g.fileCount, shown);
+            dlg.update('Deleting files…', total > 0 ? shown / total : null, `${Math.min(shown, total).toLocaleString()} of ${total.toLocaleString()} files`);
+          });
+        };
+        try {
+          await deleteGame(g.id, show);
+          forgetGameInWorker(g.id);
+        } catch (e) {
+          dlg.close();
+          await refresh();
+          await alertDialog("Couldn't delete this game", `Something went wrong: ${(e as Error).message}. Try again.`);
+          return;
+        } finally {
+          cancelAnimationFrame(frame);
+          busy = false;
+        }
+        dlg.close();
         await refresh();
         toast(`Deleted ${g.title}.`);
       },
