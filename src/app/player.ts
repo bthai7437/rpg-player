@@ -155,7 +155,7 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
           'div',
           { class: 'player-loading' },
           h('p', null, swProblem),
-          h('p', { class: 'small' }, 'On iPhone, use Safari or the app on your Home Screen. On a computer, use a normal (not private) Chrome, Edge, Firefox or Safari window.'),
+          h('p', { class: 'small' }, 'Use the app on your Home Screen, or a normal (not private) Safari, Chrome, Edge or Firefox window.'),
           h('button', { class: 'btn primary', onClick: () => navigate('/', true) }, 'Back to library'),
         ),
       );

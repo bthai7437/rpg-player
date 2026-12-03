@@ -16,7 +16,7 @@ function unsupported(reason: string) {
       { class: 'page' },
       h('h1', null, 'RPG Player'),
       h('p', null, reason),
-      h('p', { class: 'small' }, 'Open this page in Safari on iPhone (iOS 17 or later), or a current Chrome, Edge or Firefox, using its https:// address.'),
+      h('p', { class: 'small' }, 'Open this page in a current Safari, Chrome, Edge or Firefox (on iPhone, iOS 17 or later), using its https:// address.'),
     ),
   );
 }

@@ -18,15 +18,32 @@ RPG Player doesn't come with any games. You add your own.
 
 ## Put it on your iPhone
 
-1. Open https://rpg-player.pages.dev in **Safari**.
-2. Tap the **Share** button. On iOS 26 and later, tap **•••** next to the
-   address first, then **Share**.
+You can use Safari, Chrome, Edge or Firefox (iOS 17 or later).
+
+1. Open https://rpg-player.pages.dev in your browser.
+2. Open the browser's **Share** menu. In Safari on iOS 26 and later, tap **•••**
+   next to the address first, then **Share**. In other browsers, **Share** is in
+   the address bar or the browser's menu.
 3. Tap **Add to Home Screen** (leave **Open as Web App** on if you see it), then **Add**.
 4. Open RPG Player from your Home Screen.
 
 Always play from the Home Screen icon. It opens full screen, works without
-Wi-Fi, and keeps its own games and saves, separate from Safari tabs. There's a
-step-by-step guide at https://rpg-player.pages.dev/install.html.
+Wi-Fi, and keeps its own games and saves, separate from your browser's tabs.
+There's a step-by-step guide at https://rpg-player.pages.dev/install.html.
+
+## Other devices
+
+RPG Player also works in a current Chrome, Edge, Firefox or Safari on Android
+or a computer. Use a normal window, not a private one.
+
+- **Android:** in Chrome, open the browser menu and tap **Add to Home screen**
+  (or **Install app**).
+- **Computer:** in Chrome or Edge, click the install icon at the right of the
+  address bar. In Safari on a Mac, choose **File > Add to Dock**.
+- Any of these browsers can also just play games in a normal tab.
+
+Installing is optional off iPhone, but an installed app opens in its own window
+and is easy to find again.
 
 ## Add a game
 
@@ -84,8 +101,8 @@ On a computer, the game's normal keyboard controls work.
 ## Keep your saves safe
 
 Your games and saves live only in the app on that device. **Deleting the app from
-your Home Screen deletes its games and saves**, and so does clearing Safari's
-website data.
+your Home Screen deletes its games and saves**. If you play in a browser tab,
+clearing that browser's website data deletes them.
 
 - **Back up saves now and then:** tap **⋯** next to a game, then **Back up
   saves**. You get a zip you can keep in Files or iCloud Drive. Use **Restore
