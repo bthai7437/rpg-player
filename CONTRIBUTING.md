@@ -32,7 +32,18 @@ pieces, because Cloudflare Pages allows at most 25 MiB a file.
 
 ## Publish it
 
-The public site runs on Cloudflare Pages (free plan).
+The public site runs on Cloudflare Pages (free plan). Merging a pull request
+into `main` publishes it: GitHub Actions (`.github/workflows/publish.yml`) runs
+the type check, the tests and the build, then uploads `dist/` to the Pages
+project `rpg-player`. Nothing is published if any of them fails, and pull
+requests get the same checks without being published. To publish `main` again
+by hand, open Actions > Publish > Run workflow.
+
+The workflow needs two repository secrets (Settings > Secrets and variables >
+Actions): `CLOUDFLARE_API_TOKEN`, a Cloudflare account API token with the
+"Cloudflare Pages: Edit" permission, and `CLOUDFLARE_ACCOUNT_ID`.
+
+To publish from a computer instead:
 
 ```
 npx wrangler login   # once per computer
@@ -40,9 +51,9 @@ npm run deploy
 ```
 
 `npm run deploy` publishes only what is committed and pushed to GitHub, so the
-site always matches this source code. It builds the app, then uploads `dist/`
-to the Pages project `rpg-player`. `public/_headers` sets the security headers,
-and the cross-origin isolation headers the XP/VX/VX Ace engine needs.
+site always matches this source code. It runs the same checks, builds the app,
+then uploads `dist/`. `public/_headers` sets the security headers, and the
+cross-origin isolation headers the XP/VX/VX Ace engine needs.
 
 ## Home server (optional)
 
