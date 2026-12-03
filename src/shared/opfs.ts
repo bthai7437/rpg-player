@@ -102,6 +102,40 @@ export class GameFileReader {
 }
 
 /**
+ * Deletes a game's files one by one, calling `onFile` after each, so a big game
+ * can show how far along it is. Stops quietly at the first problem: call
+ * removeGameFiles afterwards, which removes whatever is left (and retries).
+ */
+export async function removeGameFilesStepwise(gameId: string, onFile: () => void): Promise<void> {
+  let files: FileSystemDirectoryHandle;
+  try {
+    files = await (await gameDir(gameId)).getDirectoryHandle('f');
+  } catch {
+    return;
+  }
+  try {
+    for await (const [shardName, shard] of files.entries()) {
+      if (shard.kind !== 'directory') continue;
+      const names: string[] = [];
+      for await (const name of (shard as FileSystemDirectoryHandle).keys()) names.push(name);
+      // A few at a time: much faster than one by one, without flooding the browser.
+      let next = 0;
+      const worker = async () => {
+        while (next < names.length) {
+          const name = names[next++];
+          await (shard as FileSystemDirectoryHandle).removeEntry(name);
+          onFile();
+        }
+      };
+      await Promise.all(Array.from({ length: 16 }, worker));
+      await files.removeEntry(shardName, { recursive: true });
+    }
+  } catch {
+    // Left for removeGameFiles.
+  }
+}
+
+/**
  * Deletes every stored file of a game. Missing folders are fine. Retries for a
  * while, because a just-stopped import may still hold some files open.
  */
