@@ -29,6 +29,7 @@ html, body {
 }
 
 button { font: inherit; color: inherit; cursor: pointer; }
+a { color: var(--accent); }
 h1, h2 { margin: 0; }
 p { margin: 0 0 10px; }
 .small { font-size: 14px; color: var(--muted); }
@@ -138,12 +139,14 @@ ul.notes.mono { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; max-hei
 .sheet-backdrop { align-items: flex-end; }
 .panel.sheet {
   width: min(520px, 100%); padding: 8px; display: flex; flex-direction: column; gap: 2px;
+  /* Scrolls when the list is taller than the screen (a phone held sideways). */
+  max-height: 100%; overflow-y: auto; overscroll-behavior: contain;
   transform: translateY(24px); transition: transform 0.18s;
 }
 .backdrop.open .panel.sheet { transform: none; }
-.sheet-title { padding: 10px 12px 8px; font-size: 13px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sheet-title { flex: none; padding: 10px 12px 8px; font-size: 13px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sheet-item {
-  display: flex; align-items: center; gap: 12px; text-align: left;
+  flex: none; display: flex; align-items: center; gap: 12px; text-align: left;
   min-height: 50px; padding: 0 14px; border: 0; border-radius: 12px; background: transparent; font-size: 17px;
 }
 .sheet-item svg { color: var(--muted); }
