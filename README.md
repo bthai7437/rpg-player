@@ -57,6 +57,11 @@ likely to clear them.
 2. In RPG Player, tap **Add game** and pick the file.
 3. Tap the game to play.
 
+You can also add an unzipped game folder: tap **Add folder** and pick it, or
+drop it on the page on a computer. On iPhone and iPad this needs iOS 18.4 or
+later; on older versions, zip the folder first in the Files app (touch and hold
+it, then tap **Compress**). Wherever **Add folder** isn't shown, zip the folder first.
+
 Games can run their own code inside the app, so **only add games from people and
 sites you trust.**
 

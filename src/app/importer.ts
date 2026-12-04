@@ -1,5 +1,5 @@
 /** Adds a game to the library: runs the import worker, then makes the cover and imports PC saves. */
-import type { ImportErrorCode, ImportMessage, ImportPhase, ImportResult } from '../import/protocol';
+import type { ImportErrorCode, ImportMessage, ImportPhase, ImportResult, ImportSource } from '../import/protocol';
 import { deleteGameRecords, deleteMeta, getManifest, listGames, putGame } from '../shared/db';
 import { removeGameFiles, removeGameFilesStepwise, storedGameIds } from '../shared/opfs';
 import { listRtps } from '../shared/rtp';
@@ -49,7 +49,7 @@ const LOCK_PREFIX = 'rpgp-import-';
 /** Seconds without any progress before an import is given up as stuck. */
 const STALL_SECONDS = 90;
 
-export function importGame(file: File, onProgress: (p: ImportProgress) => void): RunningImport {
+export function importGame(file: ImportSource, onProgress: (p: ImportProgress) => void): RunningImport {
   return runImport(file, onProgress, {}, (gameId, result) => finish(gameId, file, result));
 }
 
@@ -58,7 +58,7 @@ export function importGame(file: File, onProgress: (p: ImportProgress) => void):
  * the folder is removed again if it fails. `rtp` imports an RTP instead of a game.
  */
 export function runImport<T>(
-  file: File,
+  file: ImportSource,
   onProgress: (p: ImportProgress) => void,
   opts: { rtp?: boolean },
   finishFn: (gameId: string, result: ImportResult) => Promise<T>,
@@ -178,7 +178,7 @@ export async function sweepUnfinishedImports(): Promise<number> {
   return removed;
 }
 
-async function finish(gameId: string, file: File, result: ImportResult): Promise<ImportOutcome> {
+async function finish(gameId: string, file: ImportSource, result: ImportResult): Promise<ImportOutcome> {
   const game: GameRecord = {
     id: gameId,
     title: result.title,

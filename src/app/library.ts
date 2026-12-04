@@ -9,7 +9,9 @@ import { backUpGames } from './backup-ui';
 import { coverUrl, upgradeCovers } from './covers';
 import { actionSheet, alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
+import { canAddFolder, droppedItems, pickGameFolder } from './folder-pick';
 import { deleteGame, ImportFailure, importGame, type ImportProgress } from './importer';
+import { isFolderSource, type ImportSource } from '../import/protocol';
 import { navigate } from './router';
 import { exportSaves, RestoreError, restoreSaves, shareOrDownload } from './saves';
 import { forgetGameInWorker } from './sw-client';
@@ -75,13 +77,32 @@ export function libraryView(root: HTMLElement): () => void {
       'div',
       { class: 'toolbar' },
       h('button', { class: 'btn primary', onClick: () => fileInput.click() }, icon('plus'), h('span', null, 'Add game')),
+      canAddFolder()
+        ? h(
+            'button',
+            {
+              class: 'btn secondary',
+              onClick: async () => {
+                if (busy) return;
+                try {
+                  const folder = await pickGameFolder();
+                  if (folder) await addGame(folder, refresh);
+                } catch (e) {
+                  await alertDialog("Couldn't open this folder", String((e as Error)?.message ?? e));
+                }
+              },
+            },
+            icon('folder'),
+            h('span', null, 'Add folder'),
+          )
+        : null,
     ),
     grid,
     fileInput,
   );
   root.append(page);
 
-  // Desktop browsers: drop a zip anywhere on the page.
+  // Desktop browsers: drop a zip or a game folder anywhere on the page.
   const onDragOver = (e: DragEvent) => {
     if (e.dataTransfer?.types.includes('Files')) {
       e.preventDefault();
@@ -92,7 +113,7 @@ export function libraryView(root: HTMLElement): () => void {
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     page.classList.remove('dropping');
-    void addGames([...(e.dataTransfer?.files ?? [])], refresh);
+    void droppedItems(e.dataTransfer).then((items) => addGames(items, refresh));
   };
   page.addEventListener('dragover', onDragOver);
   page.addEventListener('dragleave', onDragLeave);
@@ -113,7 +134,16 @@ export function libraryView(root: HTMLElement): () => void {
           { class: 'empty' },
           icon('gamepad', 48),
           h('h2', null, 'No games yet'),
-          h('p', null, 'Tap Add game and choose a .zip, .rar or .7z of an RPG Maker MV, MZ, 2000, 2003, XP, VX or VX Ace game. It stays on this device, and nothing is uploaded.'),
+          h(
+            'p',
+            null,
+            canAddFolder()
+              ? 'Tap Add game and pick a .zip, .rar or .7z of an RPG Maker MV, MZ, 2000, 2003, XP, VX or VX Ace game, or tap Add folder and pick an unzipped game folder. It stays on this device, and nothing is uploaded.'
+              : 'Tap Add game and pick a .zip, .rar or .7z of an RPG Maker MV, MZ, 2000, 2003, XP, VX or VX Ace game. It stays on this device, and nothing is uploaded.',
+          ),
+          canAddFolder()
+            ? null
+            : h('p', { class: 'small' }, isIOS ? 'To add an unzipped game folder, update iOS to 18.4 or later, or zip it first: in the Files app, touch and hold the folder and tap Compress.' : 'This browser can’t pick folders. Zip the game folder first.'),
           h('p', { class: 'small' }, 'Games can run their own code inside the app, so only add games from people and sites you trust.'),
         ),
       );
@@ -235,15 +265,15 @@ function play(g: GameRecord) {
   navigate(`/play/${g.id}`, true);
 }
 
-function phaseText(p: ImportProgress): string {
-  if (p.phase === 'reading') return 'Reading the archive…';
+function phaseText(p: ImportProgress, folder: boolean): string {
+  if (p.phase === 'reading') return folder ? 'Reading the folder…' : 'Reading the archive…';
   if (p.phase === 'unpacking') return 'Unpacking the archive…';
   if (p.phase === 'finishing') return 'Finishing up…';
   return 'Copying game files…';
 }
 
 /** Adds games one after another. Stops at the first one cancelled. */
-async function addGames(files: File[], refresh: () => Promise<void> | void): Promise<void> {
+async function addGames(files: ImportSource[], refresh: () => Promise<void> | void): Promise<void> {
   for (const [i, f] of files.entries()) {
     const ok = await addGame(f, refresh, files.length > 1 ? `${i + 1} of ${files.length}` : undefined);
     if (!ok) return;
@@ -251,14 +281,15 @@ async function addGames(files: File[], refresh: () => Promise<void> | void): Pro
 }
 
 /** Adds one game. False when it was cancelled (or another is being added). */
-export async function addGame(file: File, refresh: () => Promise<void> | void, count?: string): Promise<boolean> {
+export async function addGame(file: ImportSource, refresh: () => Promise<void> | void, count?: string): Promise<boolean> {
   if (busy) return false;
   busy = true;
   let cancel = () => {};
   const dlg = progressDialog(count ? `Adding ${count}: ${file.name}` : `Adding ${file.name}`, () => cancel());
   const running = importGame(file, (p) => {
     const measured = p.phase === 'copying' || p.phase === 'unpacking';
-    dlg.update(phaseText(p), measured && p.total > 0 ? p.done / p.total : null, measured ? `${formatBytes(p.done)} of ${formatBytes(p.total)}` : undefined);
+    const found = p.phase === 'reading' && isFolderSource(file) && p.done > 0 ? `${p.done.toLocaleString()} files found` : undefined;
+    dlg.update(phaseText(p, isFolderSource(file)), measured && p.total > 0 ? p.done / p.total : null, measured ? `${formatBytes(p.done)} of ${formatBytes(p.total)}` : found);
   });
   cancel = running.cancel;
   try {
