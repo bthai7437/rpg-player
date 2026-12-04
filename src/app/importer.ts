@@ -225,7 +225,7 @@ export async function deleteGame(gameId: string, onProgress?: (filesDone: number
   await removeGameFiles(gameId);
   await deleteGameRecords(gameId);
   // Per-game settings kept outside the game's record.
-  await Promise.allSettled([deleteMeta(`controls:${gameId}`), deleteMeta(`touch-layout:${gameId}`), deleteMeta(`sync-reads:${gameId}`)]);
+  await Promise.allSettled([deleteMeta(`controls:${gameId}`), deleteMeta(`touch-layout:${gameId}`), deleteMeta(`sync-reads:${gameId}`), deleteMeta(`saves-before-sync:${gameId}`)]);
   try {
     const dbs = await indexedDB.databases?.();
     for (const d of dbs ?? []) {

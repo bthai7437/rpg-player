@@ -60,6 +60,11 @@ export interface GameRecord {
    * window and process). Undefined means on, the default for MV and MZ.
    */
   nwjs?: boolean;
+  /**
+   * Short code worked out from all the game's files (see app/link/fingerprint.ts):
+   * the same on two devices only when they have the same files. Set when first needed.
+   */
+  fingerprint?: string;
   /** 2000/2003 games: EasyRPG options, e.g. { encoding: "932" } for Japanese text (see runtime/easyrpg). */
   easyrpg?: { encoding?: string; engine?: string };
 }

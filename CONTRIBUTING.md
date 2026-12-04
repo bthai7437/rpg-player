@@ -55,6 +55,33 @@ site always matches this source code. It runs the same checks, builds the app,
 then uploads `dist/`. `public/_headers` sets the security headers, and the
 cross-origin isolation headers the XP/VX/VX Ace engine needs.
 
+## Linking devices
+
+**Settings > Link a device** (`src/app/link/`) connects two devices directly
+with WebRTC. To find each other, they swap one encrypted message each through
+`/api/link`, a Cloudflare Pages Function (`functions/api/link`, code in
+`server/link-signal.mjs`). It keeps each message for at most 10 minutes, in a D1
+database. The home server does the same in memory. `public/_routes.json` makes
+only `/api/*` run the function, so the rest of the site stays plain static files.
+
+One-time setup in the Cloudflare dashboard (free plan):
+
+1. **Storage & Databases > D1 > Create database**, named `rpg-player-link`.
+   The function makes its table itself.
+2. **Workers & Pages > rpg-player > Settings > Bindings > Add > D1 database**:
+   variable name `LINK_DB`, database `rpg-player-link`. Do it for Production.
+3. Publish again (Actions > Publish > Run workflow) so the binding takes effect.
+
+Until then, Link a device says it isn't set up on this site.
+
+Devices find their way to each other with Cloudflare's free STUN server
+(`stun.cloudflare.com`). That works on the same Wi-Fi and on most home
+networks. Some mobile networks block direct connections; for those, a TURN
+relay can pass the (still encrypted) data along. It is off unless you set
+`TURN_KEY_ID` and `TURN_KEY_API_TOKEN` (a Cloudflare Realtime TURN key) as
+Pages variables. Cloudflare TURN is free for the first 1,000 GB a month, then
+$0.05 per GB, and anyone using the public site would use that allowance.
+
 ## Home server (optional)
 
 To play from your own Windows PC over home Wi-Fi instead, double-click

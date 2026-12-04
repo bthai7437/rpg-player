@@ -9,6 +9,7 @@ import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
 import { canPickFolder } from './game-backup';
 import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
 import { controllerDialog } from './gamepad';
+import { linkSection } from './link/link-ui';
 import { navigate } from './router';
 import { importRtp, removeRtp } from './rtp';
 import { workerInfo } from './sw-client';
@@ -79,6 +80,7 @@ export function settingsView(root: HTMLElement): () => void {
         h('p', { class: 'small' }, canPickFolder() ? 'Puts back everything from a backup folder: games, saves, RTPs and app settings. Games already in the app are left as they are.' : 'Pick all the files in your backup folder to put back games, saves, RTPs and app settings. Games already in the app are left as they are.'),
         h('button', { class: 'btn secondary', onClick: () => void restoreFromBackup() }, 'Restore from backup'),
       ),
+      linkSection(),
       h(
         'section',
         null,
@@ -137,7 +139,7 @@ export function settingsView(root: HTMLElement): () => void {
           'details',
           { class: 'small licences' },
           h('summary', null, 'Licences'),
-          h('p', { class: 'small' }, 'Includes fflate (MIT License) by Arjun Barrett.'),
+          h('p', { class: 'small' }, 'Includes fflate (MIT License) by Arjun Barrett, and lz-string (MIT License) by pieroxy.'),
           h(
             'p',
             { class: 'small' },

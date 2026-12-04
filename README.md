@@ -137,6 +137,32 @@ On a computer, the game's normal keyboard controls work.
 - **Settings > Protect my games** asks the device not to clear the app's storage
   when space runs low.
 
+## Move saves and games between devices
+
+**Settings > Link a device** copies saves, settings and games straight from one
+of your devices to another, for example from your PC to your iPhone.
+
+1. On one device, tap **Show a code**.
+2. On the other, tap **Enter a code** and type it.
+3. Both devices show the same 4-digit number. Tap **It matches** on each.
+4. Tick what you want, then tap **Sync**:
+   - **Saves:** both devices end up with the newest of each save. Play on your
+     PC, sync, and carry on from the same save on your phone.
+   - **Settings:** copies touch controls, zoom and controller buttons.
+   - **Games:** copies a game you only have on one device, so you add it once.
+
+Both devices need the app open until it finishes, and it only runs when you tap
+**Sync**. The devices connect directly: on the same Wi-Fi, nothing leaves your
+home. The app's own site only introduces the two devices and keeps nothing.
+
+Every game gets a fingerprint worked out from all its files. A copied game is
+checked against it, so a broken copy is caught. If the same game on two devices
+has different files (another version or a mod), the app lists it under
+**Different versions** and doesn't mix their saves unless you tick it.
+
+When a sync replaces an older save, the old one isn't lost: tap **⋯** next to
+the game, then **Saves before sync**.
+
 ## Source code and licence
 
 RPG Player is free software under the GNU General Public License, version 3 or

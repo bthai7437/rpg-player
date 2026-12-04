@@ -75,6 +75,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Linking devices (src/app/link): always the network, never the offline copy.
+  if (url.pathname.startsWith('/api/')) return;
   if (url.pathname.startsWith('/play/')) {
     event.respondWith(
       serveGame(req, url)
