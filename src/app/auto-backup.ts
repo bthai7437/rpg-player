@@ -154,7 +154,7 @@ export interface SettingsBackup {
   settings: Partial<Record<(typeof APP_SETTING_KEYS)[number], unknown>>;
 }
 
-async function settingsSnapshot(): Promise<{ text: string; fp: string }> {
+export async function settingsSnapshot(): Promise<{ text: string; fp: string }> {
   const settings: SettingsBackup['settings'] = {};
   for (const k of APP_SETTING_KEYS) {
     const v = await getMeta<unknown>(k).catch(() => undefined);

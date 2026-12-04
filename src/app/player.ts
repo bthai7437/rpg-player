@@ -4,6 +4,7 @@ import { pcServesRgss, rgssPageUrl } from '../runtime/rgss/launch';
 import { blockNativeZoom } from '../runtime/zoom-guard';
 import { getGame, getMeta, putMeta } from '../shared/db';
 import { isRgss, type GameRecord } from '../shared/types';
+import { pullBeforePlay } from './cloud-sync';
 import { actionSheet, alertDialog, anyModalOpen, dismissModals, toast } from './dialogs';
 import { h, icon, isIOS } from './dom';
 import { controllerDialog, startGamepads, type GamepadInput } from './gamepad';
@@ -145,6 +146,9 @@ export function playerView(root: HTMLElement, [gameId]: string[]): () => void {
       );
       return;
     }
+    // Saves made on another device, from the cloud (when Google Drive is linked).
+    await pullBeforePlay(game.id);
+    if (disposed) return;
     if (isRgss(game.engine)) {
       // XP, VX and VX Ace games have their own page (the app keeps a copy for offline use).
       stage.replaceChildren(h('div', { class: 'player-loading' }, 'Opening the game…'));

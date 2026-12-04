@@ -3,6 +3,7 @@ import { listGames } from '../shared/db';
 import { listRtps, RTP_LABELS, type RtpKind, type RtpRecord } from '../shared/rtp';
 import { backupWhy, backUpChanges, backUpToFolder, folderStatus, linkFolder, onAutoBackupChange, askToBackUp, resumeFolder, setAskToBackUp, unlinkFolder } from './auto-backup';
 import { agoText } from '../shared/backup-files';
+import { cancelLink, cloudAvailable, cloudStatus, linkGoogleDrive, onCloudChange, syncNow, unlinkCloud } from './cloud-sync';
 import { backUpGames } from './backup-ui';
 import { restoreFromBackup } from './restore-all';
 import { alertDialog, confirmDialog, progressDialog, toast } from './dialogs';
@@ -23,6 +24,8 @@ export function settingsView(root: HTMLElement): () => void {
   const rtpList = h('div');
   const auto = h('div', { class: 'auto-backup' });
   const stopAuto = onAutoBackupChange(() => void renderAuto());
+  const cloud = h('section', { class: 'cloud', hidden: true });
+  const stopCloud = onCloudChange(() => void renderCloud());
 
   root.append(
     h(
@@ -79,6 +82,7 @@ export function settingsView(root: HTMLElement): () => void {
         h('p', { class: 'small' }, canPickFolder() ? 'Puts back everything from a backup folder: games, saves, RTPs and app settings. Games already in the app are left as they are.' : 'Pick all the files in your backup folder to put back games, saves, RTPs and app settings. Games already in the app are left as they are.'),
         h('button', { class: 'btn secondary', onClick: () => void restoreFromBackup() }, 'Restore from backup'),
       ),
+      cloud,
       h(
         'section',
         null,
@@ -176,6 +180,7 @@ export function settingsView(root: HTMLElement): () => void {
     );
     await renderProtect();
     await renderAuto();
+    await renderCloud();
     await renderRtps();
     const info = await workerInfo();
     appInfo.replaceChildren(
@@ -186,7 +191,76 @@ export function settingsView(root: HTMLElement): () => void {
     );
   })();
 
-  return stopAuto;
+  return () => {
+    stopAuto();
+    stopCloud();
+  };
+
+  async function renderCloud() {
+    const st = await cloudStatus();
+    if (!st.link && !(await cloudAvailable())) {
+      cloud.hidden = true;
+      return;
+    }
+    cloud.hidden = false;
+    const intro = h(
+      'p',
+      { class: 'small' },
+      'Keeps your saves and app settings in your own Google Drive, so you can carry on playing on another device. Games aren\'t copied: add them on each device. Free; uses a tiny bit of your Drive space.',
+    );
+    if (!st.link) {
+      cloud.replaceChildren(
+        h('h2', null, 'Cloud saves'),
+        intro,
+        st.pending
+          ? h(
+              'div',
+              null,
+              h('p', { class: 'small' }, 'Finish signing in to Google in the window that opened, then come back here.'),
+              h(
+                'div',
+                { class: 'buttons' },
+                h('button', { class: 'btn primary', onClick: () => void linkGoogleDrive() }, 'Open sign-in again'),
+                h('button', { class: 'btn secondary', onClick: () => void cancelLink() }, 'Cancel'),
+              ),
+            )
+          : h('div', { class: 'buttons' }, h('button', { class: 'btn primary', onClick: () => void linkGoogleDrive() }, 'Link Google Drive')),
+      );
+      return;
+    }
+    const link = st.link;
+    cloud.replaceChildren(
+      h('h2', null, 'Cloud saves'),
+      h(
+        'dl',
+        { class: 'info' },
+        h('dt', null, 'Google Drive'),
+        h('dd', null, link.email ?? 'linked'),
+        h('dt', null, 'Last sync'),
+        h('dd', null, link.signedOut ? 'stopped' : agoText(st.lastAt)),
+      ),
+      link.signedOut ? h('p', { class: 'small error-text' }, 'Google signed RPG Player out. Link Google Drive again to keep syncing.') : '',
+      !link.signedOut && st.error ? h('p', { class: 'small error-text' }, st.error) : '',
+      h('p', { class: 'small' }, 'Saves sync by themselves: when the app opens, before a game starts, after you save, and when you leave a game. If the same save slot changed on two devices, the newer one is kept.'),
+      h(
+        'div',
+        { class: 'buttons' },
+        link.signedOut
+          ? h('button', { class: 'btn primary', onClick: () => void linkGoogleDrive() }, 'Link again')
+          : h('button', { class: 'btn primary', onClick: () => void syncNow({ pull: true, report: true }) }, 'Sync now'),
+        h(
+          'button',
+          {
+            class: 'btn secondary',
+            onClick: async () => {
+              if (await confirmDialog('Turn off cloud saves?', 'Saves on this device stay. Saves already in Google Drive stay there too.', 'Turn off')) await unlinkCloud();
+            },
+          },
+          'Turn off',
+        ),
+      ),
+    );
+  }
 
   async function renderAuto() {
     if (canPickFolder()) {

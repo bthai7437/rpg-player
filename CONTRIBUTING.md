@@ -55,6 +55,37 @@ site always matches this source code. It runs the same checks, builds the app,
 then uploads `dist/`. `public/_headers` sets the security headers, and the
 cross-origin isolation headers the XP/VX/VX Ace engine needs.
 
+## Cloud saves (Google Drive)
+
+Cloud saves (`src/app/cloud-sync.ts`) need a small server part, because Google
+only gives a lasting sign-in to a client that keeps a secret, which a web page
+can't. It runs as a Cloudflare Pages Function (`functions/api/gdrive/`, code in
+`src/cloud/gdrive-server.ts`), free on Cloudflare's plan, and is published with
+the site. It stores nothing of the player's: their sign-in is encrypted with a
+key made from the client secret and kept by the app on their device. The app
+only talks to `/api/gdrive`, so the pages keep their strict `connect-src 'self'`.
+Until it is set up, Settings doesn't show Cloud saves.
+
+To set it up for your own copy:
+
+1. In [Google Cloud console](https://console.cloud.google.com/), create a
+   project, then enable the **Google Drive API** (APIs & Services > Library).
+2. **Google Auth Platform > Branding:** app name, support email, and your site's
+   address as the home page. **Audience:** External, then **Publish app**.
+   **Data Access > Add or remove scopes:** add `.../auth/drive.appdata`. It is
+   a non-sensitive scope, so Google doesn't need to review the app.
+3. **Clients > Create client:** type Web application. Under Authorized redirect
+   URIs add `https://<your site>/api/gdrive/callback`. Copy the client ID and
+   the client secret.
+4. In Cloudflare: **Storage & databases > Workers KV > Create**, named for
+   example `rpg-player-cloud`.
+5. In the Pages project, **Settings > Variables and Secrets:** add
+   `GOOGLE_CLIENT_ID` (text) and `GOOGLE_CLIENT_SECRET` (secret). **Settings >
+   Bindings > Add > KV namespace:** variable name `CLOUD_KV`, the namespace
+   from step 4. Then publish again (Actions > Publish > Run workflow).
+
+The home server doesn't run the server part, so Cloud saves stay hidden there.
+
 ## Home server (optional)
 
 To play from your own Windows PC over home Wi-Fi instead, double-click

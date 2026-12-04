@@ -3,6 +3,7 @@ import { encodingLabel, TEXT_ENCODINGS } from '../runtime/easyrpg/game-info';
 import { getRgssGameReady } from '../runtime/rgss/prepare';
 import { getSaves, listGames, putGame } from '../shared/db';
 import { ENGINE_LABELS, isRgss, type GameRecord } from '../shared/types';
+import { cloudSyncSoon } from './cloud-sync';
 import { autoBackupSoon, backUpChanges, folderStatus, markSavesBackedUp, onAutoBackupChange, reminderDue, resumeFolder, firstGameNote, setAskToBackUp, showBackupWhy, snoozeReminder } from './auto-backup';
 import { agoText } from '../shared/backup-files';
 import { backUpGames } from './backup-ui';
@@ -309,6 +310,7 @@ export async function addGame(file: ImportSource, refresh: () => Promise<void> |
           : '';
     toast(`Added ${out.game.title}${extra}.`);
     autoBackupSoon();
+    cloudSyncSoon();
     // XP, VX and VX Ace: the engine and RTP from the PC now, so the game can start offline.
     if (isRgss(out.game.engine)) void getRgssGameReady(out.game);
     if (out.result.warnings.length) {

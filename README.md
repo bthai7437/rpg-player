@@ -2,7 +2,8 @@
 
 A free web app that plays RPG Maker games on any phone, tablet or computer,
 in a modern browser. Add it to your Home Screen and it works like an app,
-offline, with no app store. Your games and saves stay on your device: nothing is uploaded.
+offline, with no app store. Your games and saves stay on your device: nothing
+is uploaded, unless you turn on [cloud saves](#cloud-saves).
 
 **Open the app: https://rpg-player.pages.dev**
 
@@ -112,6 +113,27 @@ any button. The touch controls hide while it's connected. To change what its
 buttons do, use **Controller buttons** in Settings or the game menu.
 
 On a computer, the game's normal keyboard controls work.
+
+## Cloud saves
+
+Your saves can follow you from one device to another (say, iPhone and
+computer) through your own Google Drive. It's optional and free.
+
+1. In **Settings > Cloud saves**, tap **Link Google Drive** and sign in.
+2. Do the same on your other devices, with the same Google account.
+3. Add the same game on each device. Games themselves aren't copied, only saves
+   and app settings.
+
+After that, saves sync by themselves: when the app opens, before a game starts,
+within about a minute of saving, and when you leave a game. If the same save
+slot changed on two devices, the newer one is kept. Saves are kept in a hidden
+RPG Player folder in your Drive that only RPG Player can see, and use very little
+space. **Turn off** stops syncing; saves already in Drive stay there (to delete
+them, open Google Drive's **Settings > Manage apps**, find RPG Player, then
+**Options > Delete hidden app data**).
+
+Cloud saves aren't a full backup: they don't hold your games or RTPs. Keep
+backing up as below.
 
 ## Keep your saves safe
 

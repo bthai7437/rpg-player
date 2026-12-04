@@ -13,5 +13,5 @@
     "noUnusedLocals": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/app", "src/runtime", "src/shared", "src/import/protocol.ts", "src/import/zip.ts", "src/import/filenames.ts", "src/import/crc32.ts", "src/import/filter.ts", "src/sw/inject.ts", "tests"]
+  "include": ["src/cloud", "functions", "src/app", "src/runtime", "src/shared", "src/import/protocol.ts", "src/import/zip.ts", "src/import/filenames.ts", "src/import/crc32.ts", "src/import/filter.ts", "src/sw/inject.ts", "tests"]
 }

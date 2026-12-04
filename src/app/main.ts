@@ -1,5 +1,6 @@
 import './styles.css';
 import { startAutoBackup } from './auto-backup';
+import { startCloudSync } from './cloud-sync';
 import { h } from './dom';
 import { sweepUnfinishedImports } from './importer';
 import { libraryView } from './library';
@@ -33,6 +34,7 @@ if (!window.isSecureContext) {
   setTimeout(() => void sweepUnfinishedImports().catch((e) => console.warn('Cleanup failed', e)), 3000);
   startAutoBackup();
   setTimeout(() => void removeOldAutosaves().catch(() => {}), 4000);
+  startCloudSync();
   startRouter(app, [
     [/^\/?$/, libraryView],
     [/^\/play\/([\w-]+)$/, playerView],

@@ -80,6 +80,7 @@ p { margin: 0 0 10px; }
 .restore-heading { font-size: 16px; margin: 18px 0 6px; }
 .auto-backup h3 { font-size: 16px; margin: 0 0 6px; }
 .auto-backup .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.cloud .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 .auto-backup label { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
 .auto-backup input[type=checkbox] { flex: none; width: 20px; height: 20px; accent-color: var(--accent); }
 .backup-line { margin: -4px 0 12px; font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
