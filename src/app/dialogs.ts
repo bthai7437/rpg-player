@@ -10,7 +10,7 @@ function layer(): HTMLElement {
   return el;
 }
 
-interface Modal {
+export interface Modal {
   root: HTMLElement;
   panel: HTMLElement;
   close(): void;
@@ -47,7 +47,8 @@ export function dismissModals(): void {
   }
 }
 
-function modal(kind: 'dialog' | 'sheet', onBackdrop?: () => void): Modal {
+/** A dialog or sheet to fill with anything. A tap outside calls `onBackdrop`. */
+export function modal(kind: 'dialog' | 'sheet', onBackdrop?: () => void): Modal {
   const panel = h('div', { class: `panel ${kind}`, role: 'dialog', 'aria-modal': 'true' });
   const root = h('div', { class: `backdrop ${kind}-backdrop` }, panel);
   root.addEventListener('click', (e) => {

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import QRCode from 'qrcode';
 import { PERMISSIONS_POLICY, SITE_HEADERS, pipeFile } from './headers.mjs';
 import { CERT_DIR, ensureCertificates } from './make-cert.mjs';
+import { handleLink, memoryStore } from './link-signal.mjs';
 import { isRgssPath, serveRgss } from './rgss.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -135,6 +136,27 @@ function knownHost(req, hosts) {
   return hosts.has(host);
 }
 
+/** Linking devices (src/app/link): the introduction, kept in memory. See link-signal.mjs. */
+const linkRooms = memoryStore();
+
+async function serveLink(req, res) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 64 * 1024) {
+      res.writeHead(413, SITE_HEADERS);
+      return res.end();
+    }
+    chunks.push(c);
+  }
+  const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+  const request = new Request(new URL(req.url, 'http://localhost'), { method: req.method, body: hasBody ? Buffer.concat(chunks) : undefined });
+  const r = await handleLink(request, linkRooms);
+  res.writeHead(r.status, { ...SITE_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(Buffer.from(await r.arrayBuffer()));
+}
+
 function appHandler(appUrl, ips = [], httpsPort = 443, hosts = null) {
   return (req, res) => {
     if (!knownHost(req, hosts)) {
@@ -142,6 +164,7 @@ function appHandler(appUrl, ips = [], httpsPort = 443, hosts = null) {
       return res.end('This server does not answer to that name.');
     }
     noteVisitor(req);
+    if (req.url.startsWith('/api/link/')) return void serveLink(req, res);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, SITE_HEADERS);
       return res.end();

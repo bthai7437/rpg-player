@@ -23,6 +23,7 @@
   "dependencies": {
     "7z-wasm": "1.2.0",
     "fflate": "^0.8.3",
+    "lz-string": "^1.5.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

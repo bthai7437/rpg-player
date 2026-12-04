@@ -12,6 +12,7 @@ import { formatBytes, h, icon, isIOS, isStandalone } from './dom';
 import { canAddFolder, droppedItems, pickGameFolder } from './folder-pick';
 import { deleteGame, ImportFailure, importGame, type ImportProgress } from './importer';
 import { isFolderSource, type ImportSource } from '../import/protocol';
+import { beforeSyncTime, restoreBeforeSync } from './link/sync';
 import { navigate } from './router';
 import { exportSaves, RestoreError, restoreSaves, shareOrDownload } from './saves';
 import { forgetGameInWorker } from './sw-client';
@@ -175,7 +176,7 @@ export function libraryView(root: HTMLElement): () => void {
         'div',
         { class: 'card-body' },
         h('div', { class: 'card-text' }, h('div', { class: 'card-title' }, g.title), h('div', { class: 'card-meta' }, `${ENGINE_SHORT[g.engine] ?? g.engine} · ${formatBytes(g.sizeBytes)}`)),
-        h('button', { class: 'icon-btn', 'aria-label': `Options for ${g.title}`, onClick: () => options(g, refresh) }, icon('dots')),
+        h('button', { class: 'icon-btn', 'aria-label': `Options for ${g.title}`, onClick: () => void options(g, refresh) }, icon('dots')),
       ),
     );
   }
@@ -338,12 +339,14 @@ function friendlyImportError(e: ImportFailure): string {
   }
 }
 
-function options(g: GameRecord, refresh: () => Promise<void>) {
+async function options(g: GameRecord, refresh: () => Promise<void>) {
+  const beforeSync = await beforeSyncTime(g.id).catch(() => null);
   actionSheet(g.title, [
     { label: 'Play', icon: 'play', onClick: () => play(g) },
     { label: 'Back up game', icon: 'save', onClick: () => void backUpGames([g]) },
     { label: 'Back up saves', icon: 'save', onClick: () => void backup(g) },
     { label: 'Restore saves…', icon: 'upload', onClick: () => pickRestore(g) },
+    ...(beforeSync ? [{ label: 'Saves before sync', icon: 'reload', onClick: () => void savesBeforeSync(g, beforeSync) }] : []),
     { label: 'About this game', icon: 'info', onClick: () => void info(g) },
     ...(g.engine === 'mv' || g.engine === 'mz'
       ? [{ label: `PC mode: ${g.nwjs === false ? 'off' : 'on'}`, icon: 'gear', onClick: () => void togglePcMode(g, refresh) }]
@@ -451,6 +454,22 @@ async function backup(g: GameRecord) {
   if (!ok) return;
   await shareOrDownload(file);
   await markSavesBackedUp(g).catch(() => {});
+}
+
+/** Puts back the saves a sync with a linked device replaced (see link/sync.ts). */
+async function savesBeforeSync(g: GameRecord, at: number) {
+  const ok = await confirmDialog(
+    'Put back saves from before the sync?',
+    `This game's saves go back to how they were before the last sync with another device (${new Date(at).toLocaleString()}). The saves it has now are kept, so you can switch back the same way.`,
+    'Put back',
+  );
+  if (!ok) return;
+  try {
+    const n = await restoreBeforeSync(g.id);
+    toast(`Put back ${n} saved item${n === 1 ? '' : 's'} for ${g.title}.`);
+  } catch (e) {
+    await alertDialog("Couldn't put them back", (e as Error).message);
+  }
 }
 
 function pickRestore(g: GameRecord) {

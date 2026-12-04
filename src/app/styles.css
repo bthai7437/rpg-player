@@ -345,3 +345,17 @@ body.playing { overflow: hidden; background: #000; touch-action: none; overscrol
 .licences summary { cursor: pointer; color: var(--text); margin-bottom: 8px; }
 .licences p { margin-top: 8px; }
 .error-text { color: var(--danger); }
+
+/* ---------- link a device ---------- */
+.link-code { font: 700 40px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.08em; text-align: center; margin: 12px 0; color: var(--accent); }
+.link-input {
+  display: block; width: 100%; box-sizing: border-box; margin: 8px 0; padding: 12px 14px;
+  font: 600 28px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.1em; text-align: center;
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+}
+.link-panel { max-height: calc(100dvh - 48px); overflow-y: auto; }
+.link-panel h3 { margin: 16px 0 6px; font-size: 15px; }
+.link-row { display: flex; gap: 12px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.link-row input[type=checkbox] { flex: none; width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); }
+.link-row > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.settings section > .buttons { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
