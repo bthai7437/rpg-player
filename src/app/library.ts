@@ -76,31 +76,34 @@ export function libraryView(root: HTMLElement): () => void {
     h(
       'div',
       { class: 'toolbar' },
-      h('button', { class: 'btn primary', onClick: () => fileInput.click() }, icon('plus'), h('span', null, 'Add game')),
-      canAddFolder()
-        ? h(
-            'button',
-            {
-              class: 'btn secondary',
-              onClick: async () => {
-                if (busy) return;
-                try {
-                  const folder = await pickGameFolder();
-                  if (folder) await addGame(folder, refresh);
-                } catch (e) {
-                  await alertDialog("Couldn't open this folder", String((e as Error)?.message ?? e));
-                }
-              },
-            },
-            icon('folder'),
-            h('span', null, 'Add folder'),
-          )
-        : null,
+      h('button', { class: 'btn primary', onClick: () => chooseAdd() }, icon('plus'), h('span', null, 'Add game')),
     ),
     grid,
     fileInput,
   );
   root.append(page);
+
+  /** Add game: asks file or folder where folders can be picked, else opens the file picker straight away. */
+  function chooseAdd() {
+    if (busy) return;
+    if (!canAddFolder()) {
+      fileInput.click();
+      return;
+    }
+    actionSheet('Add game', [
+      { label: 'From a file (.zip, .rar, .7z)', icon: 'upload', onClick: () => fileInput.click() },
+      { label: 'From a folder', icon: 'folder', onClick: () => void addFromFolder() },
+    ]);
+  }
+
+  async function addFromFolder() {
+    try {
+      const folder = await pickGameFolder();
+      if (folder) await addGame(folder, refresh);
+    } catch (e) {
+      await alertDialog("Couldn't open this folder", String((e as Error)?.message ?? e));
+    }
+  }
 
   // Desktop browsers: drop a zip or a game folder anywhere on the page.
   const onDragOver = (e: DragEvent) => {
@@ -138,7 +141,7 @@ export function libraryView(root: HTMLElement): () => void {
             'p',
             null,
             canAddFolder()
-              ? 'Tap Add game and pick a .zip, .rar or .7z of an RPG Maker MV, MZ, 2000, 2003, XP, VX or VX Ace game, or tap Add folder and pick an unzipped game folder. It stays on this device, and nothing is uploaded.'
+              ? 'Tap Add game and pick a .zip, .rar or .7z of an RPG Maker MV, MZ, 2000, 2003, XP, VX or VX Ace game, or an unzipped game folder. It stays on this device, and nothing is uploaded.'
               : 'Tap Add game and pick a .zip, .rar or .7z of an RPG Maker MV, MZ, 2000, 2003, XP, VX or VX Ace game. It stays on this device, and nothing is uploaded.',
           ),
           canAddFolder()
